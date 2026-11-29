@@ -6,8 +6,11 @@ set(MU_VERSION_BASE "0.5")
 # MU 2.0 preview: a build that installs beside the released plugin under its own name and codes, so both can be
 # open in one session and a preview can never replace what students use.
 option(MU_PREVIEW "Build the MU 2.0 preview (own name, plugin codes and version line)" OFF)
+set(MU_TUTOR_BASE_URL "${MU_UPDATE_BASE_URL}")
 if(MU_PREVIEW)
     set(MU_VERSION_BASE "2.0")
+    # a preview updates itself from its own feed: one pre-release whose files are replaced by every preview build
+    set(MU_UPDATE_BASE_URL "https://github.com/YbwSolo/musically-unorthodox/releases/download/mu2-preview-latest")
 endif()
 set(MU_BUILD_NUMBER "0" CACHE STRING "Build number (CI run number); 0 for local builds")
 set(MU_UPDATE_BASE_URL "https://github.com/YbwSolo/musically-unorthodox/releases/latest/download" CACHE STRING "Where the plugin looks for latest.json")
@@ -192,7 +195,8 @@ target_compile_definitions(MusicallyUnorthodox PUBLIC
     JUCE_REPORT_APP_USAGE=0
     MU_VERSION_STRING="${PROJECT_VERSION}"
     MU_BUILD_NUMBER=${MU_BUILD_NUMBER}
-    MU_UPDATE_BASE_URL="${MU_UPDATE_BASE_URL}")
+    MU_UPDATE_BASE_URL="${MU_UPDATE_BASE_URL}"
+    MU_TUTOR_BASE_URL="${MU_TUTOR_BASE_URL}")
 
 target_link_libraries(MusicallyUnorthodox PRIVATE
     MUAssets

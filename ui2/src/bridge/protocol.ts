@@ -71,6 +71,8 @@ export interface SlowState {
   tutorBusy: boolean
   tutorAnswers: number
   lessonsDone: number
+  /** phase: 0 idle, 1 checking, 2 up to date, 3 available, 4 downloading, 5 installing, 6 installed, 7 failed */
+  update: { phase: number; build: number; version: string; message: string; notes: string; percent: number }
   track: string
   instances: number
 }
@@ -85,6 +87,7 @@ export type Call =
   | { op: 'option'; key: keyof Options; value: number }
   | { op: 'stats'; data: Record<string, unknown> }
   | { op: 'size'; value: number }
+  | { op: 'update'; action: 'check' | 'install' }
   | { op: 'interface'; value: 'classic' }
 
 export interface EngineEvents {

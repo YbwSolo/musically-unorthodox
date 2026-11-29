@@ -45,7 +45,12 @@ int httpStatus (const juce::String& address, int timeoutMs, juce::String* body =
 }
 }
 
-LocalAI::LocalAI() : juce::Thread ("MU tutor"), feedBase (MU_UPDATE_BASE_URL)
+// The tutor is the same for the released plugin and a preview, and is listed in the released plugin's feed.
+#ifndef MU_TUTOR_BASE_URL
+ #define MU_TUTOR_BASE_URL MU_UPDATE_BASE_URL
+#endif
+
+LocalAI::LocalAI() : juce::Thread ("MU tutor"), feedBase (MU_TUTOR_BASE_URL)
 {
     extraArgs = juce::SystemStats::getEnvironmentVariable ("MU_TUTOR_ARGS", {});
     const auto dir = juce::SystemStats::getEnvironmentVariable ("MU_TUTOR_DIR", {});

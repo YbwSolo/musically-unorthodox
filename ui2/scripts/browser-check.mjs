@@ -147,6 +147,16 @@ try {
   check('three pages run side by side', states.every((s) => s.webgl === 'ok'))
   await Promise.all(many.map((p) => p.close()))
 
+  // ---- a newer test build exists: the page offers it, and one press installs it
+  const upd = await open('update')
+  await upd.waitForSelector('.update-plate', { timeout: 15000 }).catch(() => {})
+  const offered = await upd.$eval('.update-plate', (e) => e.textContent).catch(() => '')
+  await upd.click('.update-plate').catch(() => {})
+  await upd.waitForSelector('.update-note', { timeout: 5000 }).catch(() => {})
+  const after = await upd.$eval('.update-note', (e) => e.textContent).catch(() => '')
+  check('a newer build is offered in the page and installed with one press', offered.includes('Update to build 9') && after.includes('installed'), `${offered} -> ${after}`)
+  await upd.close()
+
   // ---- a computer too slow for 3D: the page steps down by itself instead of dragging the window down
   const slow = await open('play', true)
   await slow.waitForSelector('.diag[data-webgl="ok"]', { timeout: 30000 }).catch(() => {})

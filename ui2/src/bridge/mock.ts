@@ -51,7 +51,7 @@ export function createMockBackend(mode: string): Backend {
   }
 
   const hello: Hello = { proto: 1, version: 'mock', build: 0, preview: true, platform: 'browser', eqBands: 8, curvePoints: N, curveHz: [20, 20000], size: 1, options: { fps: 60, quality: 1, bot: 1 } }
-  const state: SlowState = { role: 'vocal', roleName: 'Lead vocal', master: false, bypass: false, preset: 'Rap vocal - punchy', sound: '', finish: 0, mastering: 0, listening: false, tutorReady: true, tutorBusy: false, tutorAnswers: 0, lessonsDone: 12, track: 'Lead vocal 1', instances: 6 }
+  const state: SlowState = { role: 'vocal', roleName: 'Lead vocal', master: false, bypass: false, preset: 'Rap vocal - punchy', sound: '', finish: 0, mastering: 0, listening: false, tutorReady: true, tutorBusy: false, tutorAnswers: 0, lessonsDone: 12, update: { phase: mode === 'update' ? 3 : 0, build: 9, version: '2.0.9', message: '', notes: 'What is new in this build\n\nA simulated update.', percent: 0 }, track: 'Lead vocal 1', instances: 6 }
 
   // the browser check uses this to send what only the plugin would send (the window being hidden)
   ;(window as unknown as { __muMockSend?: typeof send }).__muMockSend = send
@@ -109,6 +109,7 @@ export function createMockBackend(mode: string): Backend {
       }
       case 'option': hello.options = { ...hello.options, [c.key]: c.value }; break
       case 'stats': (window as unknown as { __muStats?: unknown }).__muStats = c.data; break
+      case 'update': if (c.action === 'install') { state.update = { ...state.update, phase: 6, message: 'Version 2.0.9 is installed. Quit and reopen your music software to start using it.' }; send('mu:state', state) } break
       case 'interface': send('mu:error', { op: 'interface', why: 'the classic interface only exists inside the plugin' }); break
       default: break
     }

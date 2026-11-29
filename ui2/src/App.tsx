@@ -110,6 +110,7 @@ export function App() {
           {hello ? `MU ${hello.version}${hello.build ? ' build ' + hello.build : ''}` : 'MU'} · diagnostics
         </button>
         <span className="engraved-note">{engine.backend.kind === 'mock' ? 'Browser preview: the engine is simulated' : 'Experimental interface. The classic one is one click away.'}</span>
+        <UpdatePlate update={state?.update} />
         <Segment label="Size" value={size} choices={[[0, 'S'], [1, 'M'], [2, 'L']]} onPick={(v) => engine.setSize(v)} inline />
       </footer>
 
@@ -123,11 +124,20 @@ export function App() {
           <dt>Engine</dt><dd>{diag.engineHz} messages a second from the audio engine ({engine.backend.kind})</dd>
           <dt>Window</dt><dd>{paused ? 'hidden: drawing is stopped' : 'showing'}{engine.openedMs ? `; ready ${(engine.openedMs / 1000).toFixed(2)} s after it was opened` : ''}</dd>
           <dt>This window</dt><dd>{engine.frame.lead ? 'the one in use: full frame rate' : 'another MU window is in use: drawing slowly'}; host program in front: {engine.frame.fg ? 'yes' : 'no'}</dd>
+          <dt>Updates</dt><dd>{state?.update.message || (state?.update.phase === 2 ? 'This is the newest test build.' : 'Not checked yet.')} <button className="link-button" onClick={() => engine.update('check')}>Check now</button></dd>
           {engine.lastError && (<><dt>Last refusal</dt><dd>{engine.lastError}</dd></>)}
         </dl>
       </aside>
     </div>
   )
+}
+
+// The preview updates itself: when a newer test build exists this appears, and one press fetches and installs it.
+function UpdatePlate({ update }: { update: { phase: number; build: number; message: string; notes: string; percent: number } | undefined }) {
+  if (!update || update.phase < 3) return null
+  if (update.phase === 3) return <button className="plate-button update-plate" title={update.notes} onClick={() => engine.update('install')}><i className="update-lamp" />Update to build {update.build}</button>
+  if (update.phase === 4 || update.phase === 5) return <span className="lcd lcd-small update-note">Updating{update.percent > 0 ? ` ${update.percent}%` : ''}</span>
+  return <span className="lcd update-note" role="status">{update.message}</span>
 }
 
 function Segment({ label, value, choices, onPick, inline = false }: { label: string; value: number; choices: [number, string][]; onPick: (v: number) => void; inline?: boolean }) {

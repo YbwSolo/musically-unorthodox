@@ -3,7 +3,7 @@ import { SILENT_FRAME, type Frame, type SlowState } from '../bridge/protocol'
 import { FINISH_DONE, grooveTime, newMemory, stepBot, type BotInput } from './brain'
 
 const state: SlowState = { role: 'vocal', roleName: 'Lead vocal', master: false, bypass: false, preset: 'A', sound: '', finish: 0, mastering: 0, listening: false,
-                           tutorReady: true, tutorBusy: false, tutorAnswers: 0, lessonsDone: 3, track: 'Vox', instances: 2 }
+                           tutorReady: true, tutorBusy: false, tutorAnswers: 0, lessonsDone: 3, update: { phase: 0, build: 0, version: '', message: '', notes: '', percent: 0 }, track: 'Vox', instances: 2 }
 const playing: Frame = { ...SILENT_FRAME, play: true, sound: true, mo: -18, pk: [-10, -10], bpm: 96, bpmKnown: true, beats: 4.0 }
 const input = (over: Partial<BotInput> = {}): BotInput => ({ frame: SILENT_FRAME, state, frameAge: 0, pointer: null, pointerAge: 99, clicked: false, ...over })
 const run = (m = newMemory(), i: BotInput, seconds: number, dt = 1 / 30) => { let out = stepBot(m, i, dt); for (let t = dt; t < seconds; t += dt) out = stepBot(m, i, dt); return out }

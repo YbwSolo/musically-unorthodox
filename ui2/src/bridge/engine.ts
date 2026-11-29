@@ -134,6 +134,7 @@ class Engine {
     this.send({ op: 'option', key, value })
   }
   setSize(value: number) { this.size = value; this.notify('options'); this.send({ op: 'size', value }) }
+  update(action: 'check' | 'install') { this.send({ op: 'update', action }) }
   goClassic() { this.send({ op: 'interface', value: 'classic' }) }
   reportStats(data: Record<string, unknown>) { this.send({ op: 'stats', data }) }
 }

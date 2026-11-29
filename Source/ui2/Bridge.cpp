@@ -209,6 +209,16 @@ bool Bridge::handle (const juce::var& message)
         return true;
     }
 
+    if (op == "update")
+    {
+        // the same two things the classic interface's buttons do; the updater itself decides what is allowed
+        const auto action = message["action"].toString();
+        if (action == "check") proc.getUpdater().checkNow();
+        else if (action == "install") proc.getUpdater().installNow();
+        else return refuse (op, "unknown update action");
+        return true;
+    }
+
     if (op == "size")
     {
         if (! isNumber (message["value"])) return refuse (op, "size needs a value");
@@ -415,6 +425,12 @@ juce::var Bridge::buildState() const
         { "tutorBusy", ai.busy },
         { "tutorAnswers", ai.answerId },
         { "lessonsDone", done.size() },
+        { "update", object ({ { "phase", (int) proc.getUpdater().getState().phase },
+                              { "build", proc.getUpdater().getState().latest.build },
+                              { "version", proc.getUpdater().getState().latest.version },
+                              { "message", proc.getUpdater().getState().message },
+                              { "notes", proc.getUpdater().getState().latest.notes.substring (0, 1200) },
+                              { "percent", juce::roundToInt (proc.getUpdater().getState().progress * 100.0f) } }) },
         { "track", proc.getDisplayName() },
         { "instances", proc.getBus().getNumInstances() } });
 }

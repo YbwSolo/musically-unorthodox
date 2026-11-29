@@ -6,7 +6,17 @@
 
 namespace mu
 {
+// A 2.0 preview is its own plugin with its own update feed: it updates itself, never the released plugin, and the
+// released plugin's feed never offers a preview.
+#if MU_PREVIEW
+static const char* const kBundleName = "MU 2 Preview";
+static const char* const kWindowsSetup = "/MU2-Preview-Windows-Setup.exe";
+static const char* const kLastCheckKey = "lastUpdateCheckMs.preview";
+#else
 static const char* const kBundleName = "Musically Unorthodox";
+static const char* const kWindowsSetup = "/MusicallyUnorthodox-Windows-Setup.exe";
+static const char* const kLastCheckKey = "lastUpdateCheckMs";
+#endif
 
 Updater::Updater() : juce::Thread ("MU updater"), baseUrl (MU_UPDATE_BASE_URL) {}
 Updater::~Updater() { stopThread (4000); }
@@ -41,13 +51,10 @@ void Updater::checkNow()
 
 void Updater::autoCheck()
 {
-   #if MU_PREVIEW
-    return;      // a 2.0 preview installs beside the released plugin and must never offer to replace it
-   #endif
     if (currentBuild() <= 0 && buildOverride < 0) return;           // a local development build never nags
     const auto phase = getState().phase;
     if (phase != UpdateState::Phase::Idle) return;
-    const double last = settings->getDouble ("lastUpdateCheckMs", 0.0);
+    const double last = settings->getDouble (kLastCheckKey, 0.0);
     const double now = (double) juce::Time::currentTimeMillis();
     if (now - last < 6.0 * 3600.0 * 1000.0) return;
     checkNow();
@@ -61,7 +68,7 @@ void Updater::installNow()
     // host has the plugin file open. So the new installer is fetched in the browser for the user to run.
     if (buildOverride < 0)
     {
-        juce::URL (baseUrl + "/MusicallyUnorthodox-Windows-Setup.exe").launchInDefaultBrowser();
+        juce::URL (baseUrl + kWindowsSetup).launchInDefaultBrowser();
         set (UpdateState::Phase::Available, "The new installer is downloading in your browser. Close your music software, run it, then open the song again.");
         return;
     }
@@ -102,7 +109,7 @@ void Updater::doCheck()
                                                  .withConnectionTimeoutMs (10000).withNumRedirectsToFollow (8).withStatusCode (&status));
         if (stream != nullptr) text = stream->readEntireStreamAsString();
     }
-    settings->set ("lastUpdateCheckMs", (double) juce::Time::currentTimeMillis());
+    settings->set (kLastCheckKey, (double) juce::Time::currentTimeMillis());
 
     UpdateInfo info;
     if (text.isEmpty() || ! parseFeed (text, info))

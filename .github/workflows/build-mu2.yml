@@ -113,21 +113,25 @@ jobs:
           merge-multiple: true
       - name: List
         run: ls -la out || true
-      - name: Publish pre-release
+      # One pre-release, always the same address, replaced by every preview build. An installed preview reads
+      # latest.json from here and updates itself; the Mac feed is only published when the Mac build made it.
+      - name: Publish the newest preview
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: mu2-preview-${{ github.run_number }}
-          target_commitish: ${{ github.sha }}
-          name: MU 2.0 preview ${{ github.run_number }} (test build)
+          tag_name: mu2-preview-latest
+          name: MU 2.0 preview (newest test build, ${{ github.run_number }})
           prerelease: true
           make_latest: false
           fail_on_unmatched_files: false
           body: |
-            A test build of the MU 2.0 interface. It installs as a separate plugin called "MU 2 Preview", beside
-            Musically Unorthodox, and does not change or update the released plugin.
+            The newest test build of the MU 2.0 interface (build ${{ github.run_number }}). It installs as a separate
+            plugin called "MU 2 Preview", beside Musically Unorthodox, and does not change the released plugin.
 
-            Mac: MU2-Preview-...-Mac.pkg (Audio Unit, VST3 and a standalone app). macOS will say it could not
-            check the file: press Done, then System Settings > Privacy & Security > Open Anyway.
+            Install it once by hand. After that it updates itself: when a newer test build exists, an
+            "Update to build ..." button appears at the bottom of the plugin (on Windows it fetches the new installer).
+
+            Mac: MU2-Preview-Mac.pkg (Audio Unit, VST3 and a standalone app). macOS will say it could not check
+            the file: press Done, then System Settings > Privacy & Security > Open Anyway.
             Windows: MU2-Preview-Windows-Setup.exe (VST3 and a standalone app). Choose More info > Run anyway.
 
             In the plugin, "Classic interface" (top right) goes back to the current interface; Settings >
@@ -135,5 +139,6 @@ jobs:
           files: |
             out/*.pkg
             out/*.exe
+            out/*.zip
             out/*.json
             out/*.log

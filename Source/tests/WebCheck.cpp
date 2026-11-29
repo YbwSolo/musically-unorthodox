@@ -228,6 +228,10 @@ static int bridgeChecks()
         bridge.handle (call ({ { "op", "stats" }, { "data", call ({ { "lastFrameT", nowMs - 20.0 } }) } }));
         check (slowed == 15 && bridge.currentFrameHz() == 30, "A page two seconds behind is sent half as many frames, and the full rate again once it has caught up");
 
+        // ---- updates: the page can ask for a check or an install and nothing else, and is told where things stand
+        check (bridge.buildState()["update"].hasProperty ("phase") && ! bridge.handle (call ({ { "op", "update" }, { "action", "format the disk" } })),
+               "The page is told the update state, and only a check or an install can be asked for");
+
         // ---- the size switch
         int asked = -1;
         bridge.onSizeRequested = [&asked] (int s) { asked = s; };
