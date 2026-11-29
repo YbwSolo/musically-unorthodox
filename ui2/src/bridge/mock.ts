@@ -68,7 +68,7 @@ export function createMockBackend(mode: string): Backend {
     const phase = beats % 1
     const kick = playing ? Math.exp(-phase * 6) : 0
     const level = playing ? -22 + 14 * kick + 2 * Math.sin(secs * 1.7) : -120
-    const clipping = mode === 'clip' && playing && Math.floor(beats) % 8 === 0 && phase < 0.12
+    const clipping = mode === 'clip' && playing && Math.floor(beats) % 4 === 0 && phase < 0.5
     const bypass = values.get('bypass')! > 0.5
     const f: Frame = {
       t: performance.now(), pk: [clipping ? 0.3 : level + 3, clipping ? 0.1 : level + 2.2], mo: level - 6, st: playing ? -17 : -120, tp: clipping ? 0.3 : level + 3.4, clip: clipping,

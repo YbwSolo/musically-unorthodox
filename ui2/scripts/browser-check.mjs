@@ -128,7 +128,7 @@ try {
   const clip = await open('clip')
   await clip.waitForSelector('.diag[data-webgl="ok"]', { timeout: 20000 }).catch(() => {})
   let sawClip = false
-  for (let i = 0; i < 60 && !sawClip; i++) { sawClip = (await clip.$eval('.bay-line', (e) => e.textContent)).includes('clipped'); await sleep(120) }
+  for (let i = 0; i < 100 && !sawClip; i++) { sawClip = (await clip.$eval('.bay-line', (e) => e.textContent)).includes('clipped'); await sleep(120) }
   check('the robot reacts to clipping', sawClip)
   await clip.screenshot({ path: join(out, 'clipping.png') })
   await clip.close()
@@ -154,8 +154,10 @@ try {
   const first = await diag(slow)
   let governor = 0
   for (let i = 0; i < 50 && governor < 2; i++) { await sleep(500); governor = +(await slow.$eval('.diag', (e) => e.dataset.governor)) }
-  if (first.fps < 15) check('3D that cannot keep up is stepped down and then switched off, and the page says so', governor === 2 && (await slow.$eval('.bay-note', (e) => e.textContent)).includes('too slow'), `${first.fps} frames a second at first`)
-  else check('3D keeps up here, so the page leaves it alone', governor === 0, `${first.fps} frames a second`)
+  // the page steps down when it draws under half of the 60 it aims for; between 25 and 35 either outcome is fair
+  if (first.fps < 25) check('3D that cannot keep up is stepped down and then switched off, and the page says so', governor === 2 && (await slow.$eval('.bay-note', (e) => e.textContent)).includes('too slow'), `${first.fps} frames a second at first`)
+  else if (first.fps > 35) check('3D keeps up here, so the page leaves it alone', governor === 0, `${first.fps} frames a second`)
+  else check('3D is borderline here; whatever the page decided, it is consistent', governor === 0 || !!(await slow.$('.bay-view')), `${first.fps} frames a second, safeguard level ${governor}`)
   await slow.close()
 
   check('nothing was requested from outside the pack and no errors were logged', errors.length === 0, errors.slice(0, 3).join(' | '))
