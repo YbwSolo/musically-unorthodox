@@ -142,7 +142,8 @@ try {
     await page.type('.ask-input', 'compressor ratio 900'); await page.keyboard.press('Enter'); await sleep(500)
     const refused = await page.$eval('.ask-reply', (e) => e.textContent).catch(() => '')
     check('a value outside the range is refused with the reason', refused.includes('between') && (await ratioText()) === before, refused)
-    await page.click('.ask-input', { clickCount: 3 }); await page.type('.ask-input', 'make it a hit'); await page.keyboard.press('Enter'); await sleep(500)
+    await page.focus('.ask-input'); await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control'); await page.keyboard.press('Backspace')
+    await page.type('.ask-input', 'make it a hit'); await page.keyboard.press('Enter'); await sleep(500)
     check('what is not understood is said, not guessed', (await page.$eval('.ask-reply', (e) => e.textContent).catch(() => '')).includes('I did not catch'))
   }
 
