@@ -343,6 +343,8 @@ static int webChecks()
     if (! greeted) { first.reset(); return 1; }
 
     const bool reported = waitFor ([&] { return web->getBridge().uiStatsCount() > 0; }, 30000);
+    // the model takes a moment to load on a slow machine: wait for the 3D view to say how it went
+    waitFor ([&] { return web->getBridge().lastUiStats()["webgl"].toString() != "starting"; }, 25000);
     const auto stats = web->getBridge().lastUiStats();
     const auto webgl = stats["webgl"].toString();
     if (reported)
@@ -360,7 +362,7 @@ static int webChecks()
         note ("Engine messages", "the engine sent " + juce::String (sentHz, 1) + " a second (it aims for " + juce::String (web->getBridge().currentFrameHz()) + "; fewer means this machine's main thread was busy); the page counted "
               + s2["engineHz"].toString() + " a second; " + juce::String (inFlight) + " sent but not yet counted at the page's last report");
         check ((int) s2["engineHz"] >= 8 && inFlight < 120, "Frames sent by the engine arrive at the page and do not pile up", s2["engineHz"].toString() + " a second counted, " + juce::String (inFlight) + " outstanding");
-        if (webgl == "ok") check ((int) s["joints"] == 16 && (int) s["clips"] == 9 && (int) s["fps"] > 0, "The robot's model, skeleton and clips load and are drawn", s["joints"].toString() + " joints, " + s["clips"].toString() + " clips");
+        if (webgl == "ok") check ((int) s["joints"] == 16 && (int) s["clips"] == 9, "The robot's model, skeleton and clips load", s["joints"].toString() + " joints, " + s["clips"].toString() + " clips");
     }
     else note ("3D in this web view", "the page never reported its drawing (no 3D, or no animation frames on this machine)");
 
@@ -410,6 +412,7 @@ static int webChecks()
     first->setVisible (true);
     const bool resumed = waitFor ([&] { return ! web->getBridge().isPaused() && (! reported || web->getBridge().uiStatsCount() > afterHide); }, 9000);
     check (resumed, "Shown again, it carries on");
+    if (reported) note ("The page's own safeguard", juce::String ((int) web->getBridge().lastUiStats()["governor"] == 0 ? "3D kept up, nothing was stepped down" : (int) web->getBridge().lastUiStats()["governor"] == 1 ? "3D was too slow here: stepped down to low graphics" : "3D was too slow here: the robot was switched off"));
 
     // ---- the page's own size switch (the web view covers the corner a native interface is dragged by)
     web->runScript ("window.__muEngine.setSize(2);");
@@ -453,7 +456,8 @@ static int webChecks()
     {
         pump (7000);
         for (auto* w : { first->editor->getWebEditor(), w2, w3 })
-            if (w != nullptr) note ("With three open", juce::String ((int) w->getBridge().lastUiStats()["fps"]) + " frames a second (aiming for " + w->getBridge().lastUiStats()["target"].toString() + "), " + w->getBridge().lastUiStats()["frameMs"].toString() + " ms a frame, lead: " + (w->getBridge().isLead() ? "yes" : "no"));
+            if (w != nullptr) note ("With three open", juce::String ((int) w->getBridge().lastUiStats()["fps"]) + " frames a second (aiming for " + w->getBridge().lastUiStats()["target"].toString() + "), " + w->getBridge().lastUiStats()["frameMs"].toString() + " ms a frame, lead: " + (w->getBridge().isLead() ? "yes" : "no")
+                                    + ", 3D: " + w->getBridge().lastUiStats()["webgl"].toString() + ", safeguard level " + w->getBridge().lastUiStats()["governor"].toString());
         int leads = 0;
         for (auto* w : { first->editor->getWebEditor(), w2, w3 }) if (w != nullptr && w->getBridge().isLead()) ++leads;
         check (leads == 1 && w3->getBridge().isLead(), "With three open, exactly one (the last opened) is drawing at full rate");

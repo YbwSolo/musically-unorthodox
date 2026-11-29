@@ -25,6 +25,9 @@ class Engine {
   lastError = ''
   options: Options = { fps: 60, quality: 1, bot: 1 }
   size = 1                    // window size: 0 compact, 1 standard, 2 large
+  /** The page protecting the computer from itself: 0 as chosen, 1 forced to low graphics, 2 robot switched off.
+      Set when 3D cannot keep up; never saved; cleared when the person chooses again. */
+  governor = 0
   meta = new Map<string, ParamMeta>()
   values = new Map<string, ParamValue>()
   /** the parameter the person touched last, and when: the robot looks at what you are doing */
@@ -123,7 +126,9 @@ class Engine {
   /** One complete change: press, set, release. */
   tap(id: string, v: number) { this.begin(id); this.setReal(id, v); this.end(id) }
 
+  escalate() { if (this.governor < 2) { this.governor++; this.notify('options') } }
   setOption(key: keyof Options, value: number) {
+    if (key !== 'fps') this.governor = 0
     this.options = { ...this.options, [key]: value }
     this.notify('options')
     this.send({ op: 'option', key, value })
@@ -145,6 +150,7 @@ export const useSlowState = () => useKey('state', () => engine.state)
 export const useEq = () => useKey('eq', () => engine.eq)
 export const useOptions = () => useKey('options', () => engine.options)
 export const useSize = () => useKey('options', () => engine.size)
+export const useGovernor = () => useKey('options', () => engine.governor)
 export const usePaused = () => useKey('paused', () => engine.paused)
 export function useParam(id: string): { value: ParamValue | undefined; meta: ParamMeta | undefined } {
   const value = useKey('p:' + id, () => engine.values.get(id))

@@ -7,7 +7,11 @@ import { RobotScene } from './scene'
 // The window the robot lives behind. This component owns the drawing loop and everything about when not to
 // draw: a hidden or closed plugin window draws nothing, a window in the background draws slowly, and if the
 // computer cannot do 3D (or loses its graphics context) the rest of the plugin carries on without the robot.
-export function RobotStage() {
+// 3D that cannot keep up is worse than no 3D: it makes the whole plugin window sluggish. If the view misses half
+// its frame rate for six seconds running, the page steps down (low graphics, then no robot) and says so.
+const governorOn = new URLSearchParams(location.search).get('governor') !== 'off'
+
+export function RobotStage({ quality }: { quality: number }) {
   const options = useOptions()
   const paused = usePaused()
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -20,7 +24,7 @@ export function RobotStage() {
     const canvas = canvasRef.current
     if (!canvas) return
     let scene: RobotScene
-    try { scene = new RobotScene(canvas, options.quality) }
+    try { scene = new RobotScene(canvas, quality) }
     catch { setProblem('unavailable'); setDiag({ webgl: 'unavailable', line: '3D is not available on this computer.' }); return }
     setProblem('')
     setDiag({ webgl: 'starting' })
@@ -61,7 +65,7 @@ export function RobotStage() {
     ;(window as unknown as { __muLoseContext?: () => void }).__muLoseContext = () => scene.loseContext()
 
     let last = performance.now(), lastDraw = 0
-    let drawn = 0, spent = 0, worst = 0, windowStart = performance.now(), framesAtStart = engine.frames
+    let drawn = 0, spent = 0, worst = 0, windowStart = performance.now(), slowWindows = 0
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
     const loop = (now: number) => {
@@ -92,10 +96,12 @@ export function RobotStage() {
       if (now - windowStart >= 2000) {
         const seconds = (now - windowStart) / 1000
         const info = scene.info()
-        setDiag({ fps: Math.round(drawn / seconds), frameMs: +(spent / Math.max(1, drawn)).toFixed(2), worstMs: +worst.toFixed(1), target,
-                  engineHz: Math.round((engine.frames - framesAtStart) / seconds), calls: info.calls, triangles: info.triangles })
-        engine.reportStats({ ...getDiag(), width: canvas.width, height: canvas.height, dpr: window.devicePixelRatio, lead: engine.frame.lead, fg: engine.frame.fg, lastFrameT: engine.frame.t, framesSeen: engine.frames })
-        drawn = 0; spent = 0; worst = 0; windowStart = now; framesAtStart = engine.frames
+        const fpsNow = Math.round(drawn / seconds)
+        setDiag({ fps: fpsNow, frameMs: +(spent / Math.max(1, drawn)).toFixed(2), worstMs: +worst.toFixed(1), target, calls: info.calls, triangles: info.triangles, width: canvas.width, height: canvas.height })
+        // only the window being used is judged, and only once the model is up
+        slowWindows = ready && target >= 30 && fpsNow < target * 0.5 ? slowWindows + 1 : 0
+        if (governorOn && slowWindows >= 3) { slowWindows = 0; engine.escalate() }
+        drawn = 0; spent = 0; worst = 0; windowStart = now
       }
     }
     const wake = () => { if (!raf && !disposed && !document.hidden && !engine.paused) { last = performance.now(); raf = requestAnimationFrame(loop) } }
@@ -116,12 +122,12 @@ export function RobotStage() {
       stopListening()
       scene.dispose()
     }
-  }, [options.quality, attempt])
+  }, [quality, attempt])
 
   return (
     <div className="bay-view" data-paused={paused || undefined}>
       {/* a new canvas for every attempt: a canvas that has lost its context cannot be given a fresh one */}
-      <canvas key={`${attempt}-${options.quality}`} ref={canvasRef} className="bay-canvas" aria-label="The MU robot. Click it to say hello." />
+      <canvas key={`${attempt}-${quality}`} ref={canvasRef} className="bay-canvas" aria-label="The MU robot. Click it to say hello." />
       {problem && (
         <div className="bay-note" role="status">
           <strong>{problem === 'lost' ? 'The 3D view stopped' : 'No 3D on this computer'}</strong>

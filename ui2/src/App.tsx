@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { engine, useHello, useOptions, usePaused, useSize, useSlowState } from './bridge/engine'
+import { engine, useGovernor, useHello, useOptions, usePaused, useSize, useSlowState } from './bridge/engine'
 import { EqDisplay } from './eq/EqDisplay'
 import { Circuit } from './hw/Circuit'
 import { Knob } from './hw/Knob'
 import { Meters } from './hw/Meters'
 import { Switch } from './hw/Switch'
 import { useTicker } from './hw/ticker'
-import { setDiag, useDiag } from './robot/diag'
+import { getDiag, setDiag, useDiag } from './robot/diag'
 import { RobotStage } from './robot/RobotStage'
 
 export function App() {
@@ -15,12 +15,16 @@ export function App() {
   const state = useSlowState()
   const paused = usePaused()
   const size = useSize()
+  const governor = useGovernor()
+  const botOn = !!options.bot && governor < 2
+  const quality = governor >= 1 ? 0 : options.quality
+  const report = useRef({ at: performance.now(), frames: 0 })
   const diag = useDiag()
   const [showDiag, setShowDiag] = useState(false)
   const tempo = useRef<HTMLSpanElement>(null)
   const inPlugin = engine.backend.kind === 'plugin'
 
-  useEffect(() => { if (!options.bot) setDiag({ webgl: 'off', line: 'The robot is switched off.', fps: 0, frameMs: 0, worstMs: 0, calls: 0, triangles: 0 }) }, [options.bot])
+  useEffect(() => { if (!botOn) setDiag({ webgl: 'off', line: governor >= 2 ? '3D was too slow on this computer, so the robot was switched off.' : 'The robot is switched off.', fps: 0, frameMs: 0, worstMs: 0, calls: 0, triangles: 0 }) }, [botOn, governor])
   // no context menu, no text selection by dragging: this is an instrument panel, not a web page
   useEffect(() => {
     const stop = (e: Event) => e.preventDefault()
@@ -33,6 +37,13 @@ export function App() {
     const f = engine.frame
     const fresh = performance.now() - engine.frameAt < 600
     tempo.current.textContent = !fresh ? 'No audio engine' : `${f.bpmKnown ? f.bpm.toFixed(1) + ' BPM' : 'Tempo unknown'}  ${f.play ? 'Playing' : 'Stopped'}`
+    // every two seconds: what the page measured, for the diagnostics panel and for the plugin (robot on or off)
+    const now = performance.now(), r = report.current
+    if (now - r.at >= 2000) {
+      setDiag({ engineHz: Math.round((engine.frames - r.frames) / ((now - r.at) / 1000)) })
+      engine.reportStats({ ...getDiag(), dpr: window.devicePixelRatio, governor: engine.governor, lead: f.lead, fg: f.fg, lastFrameT: f.t, framesSeen: engine.frames })
+      report.current = { at: now, frames: engine.frames }
+    }
   }, 8)
 
   return (
@@ -52,8 +63,8 @@ export function App() {
         </div>
         <div className="top-controls">
           <Segment label="Frames" value={options.fps} choices={[[60, '60'], [30, '30']]} onPick={(v) => engine.setOption('fps', v)} />
-          <Segment label="Graphics" value={options.quality} choices={[[1, 'High'], [0, 'Low']]} onPick={(v) => engine.setOption('quality', v)} />
-          <Segment label="Robot" value={options.bot} choices={[[1, 'On'], [0, 'Off']]} onPick={(v) => engine.setOption('bot', v)} />
+          <Segment label="Graphics" value={quality} choices={[[1, 'High'], [0, 'Low']]} onPick={(v) => engine.setOption('quality', v)} />
+          <Segment label="Robot" value={botOn ? 1 : 0} choices={[[1, 'On'], [0, 'Off']]} onPick={(v) => engine.setOption('bot', v)} />
           <button className="plate-button" onClick={() => engine.goClassic()} disabled={!inPlugin} title={inPlugin ? '' : 'Only inside the plugin'}>Classic interface</button>
         </div>
       </header>
@@ -61,7 +72,13 @@ export function App() {
       <main className="deck">
         <section className="bay" aria-label="The robot">
           <div className="bay-frame">
-            {options.bot ? <RobotStage /> : <div className="bay-view"><div className="bay-note"><strong>Robot off</strong><span>Nothing is drawn in 3D while it is off.</span></div></div>}
+            {botOn ? <RobotStage quality={quality} /> : (
+              <div className="bay-view"><div className="bay-note">
+                <strong>Robot off</strong>
+                <span>{governor >= 2 ? '3D was too slow on this computer, so it was switched off to keep everything else quick.' : 'Nothing is drawn in 3D while it is off.'}</span>
+                {governor >= 2 && <button className="plate-button" onClick={() => engine.setOption('bot', 1)}>Try again</button>}
+              </div></div>
+            )}
             <i className="post post-tl" /><i className="post post-tr" /><i className="post post-bl" /><i className="post post-br" />
           </div>
           <div className="lcd bay-line" role="status">{diag.line}</div>
@@ -97,10 +114,10 @@ export function App() {
       </footer>
 
       {/* always in the page so the build-machine check can read it; shown on request */}
-      <aside className="diag" hidden={!showDiag} data-webgl={diag.webgl} data-fps={diag.fps} data-engine-hz={diag.engineHz}>
+      <aside className="diag" hidden={!showDiag} data-webgl={diag.webgl} data-fps={diag.fps} data-engine-hz={diag.engineHz} data-governor={governor}>
         <h2>Diagnostics</h2>
         <dl>
-          <dt>3D</dt><dd>{diag.webgl}{diag.renderer ? `: ${diag.renderer}` : ''}</dd>
+          <dt>3D</dt><dd>{diag.webgl}{diag.renderer ? `: ${diag.renderer}` : ''}{governor === 1 ? ' (stepped down to low graphics: it was too slow)' : governor >= 2 ? ' (switched off: it was too slow)' : ''}</dd>
           <dt>Drawing</dt><dd>{diag.fps} frames a second (aiming for {diag.target}), {diag.frameMs} ms a frame, slowest {diag.worstMs} ms</dd>
           <dt>Scene</dt><dd>{diag.triangles} triangles in {diag.calls} draw calls; {diag.joints} joints, {diag.clips} clips</dd>
           <dt>Engine</dt><dd>{diag.engineHz} messages a second from the audio engine ({engine.backend.kind})</dd>

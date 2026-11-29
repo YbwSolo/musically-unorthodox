@@ -37,14 +37,14 @@ const browser = await puppeteer.launch({
   args: process.platform === 'linux' ? ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--window-size=1180,720'] : ['--window-size=1180,720'],
 })
 const errors = []
-async function open(query) {
+async function open(query, governor = false) {
   const page = await browser.newPage()
   await page.setViewport({ width: 1180, height: 720, deviceScaleFactor: 1 })
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
   page.on('pageerror', (e) => errors.push(String(e)))
   page.on('requestfailed', (r) => errors.push('request failed: ' + r.url()))
   page.on('request', (r) => { if (!r.url().startsWith(base) && !r.url().startsWith('data:') && !r.url().startsWith('blob:')) errors.push('request outside the pack: ' + r.url()) })
-  await page.goto(`${base}/?mock=${query}`, { waitUntil: 'load' })
+  await page.goto(`${base}/?mock=${query}${governor ? '' : '&governor=off'}`, { waitUntil: 'load' })
   return page
 }
 const diag = (page) => page.evaluate(() => { const d = document.querySelector('.diag'); return { webgl: d.dataset.webgl, fps: +d.dataset.fps, engineHz: +d.dataset.engineHz, text: d.textContent } })
@@ -146,6 +146,17 @@ try {
   const states = await Promise.all(many.map((p) => diag(p)))
   check('three pages run side by side', states.every((s) => s.webgl === 'ok'))
   await Promise.all(many.map((p) => p.close()))
+
+  // ---- a computer too slow for 3D: the page steps down by itself instead of dragging the window down
+  const slow = await open('play', true)
+  await slow.waitForSelector('.diag[data-webgl="ok"]', { timeout: 30000 }).catch(() => {})
+  await sleep(5000)
+  const first = await diag(slow)
+  let governor = 0
+  for (let i = 0; i < 50 && governor < 2; i++) { await sleep(500); governor = +(await slow.$eval('.diag', (e) => e.dataset.governor)) }
+  if (first.fps < 15) check('3D that cannot keep up is stepped down and then switched off, and the page says so', governor === 2 && (await slow.$eval('.bay-note', (e) => e.textContent)).includes('too slow'), `${first.fps} frames a second at first`)
+  else check('3D keeps up here, so the page leaves it alone', governor === 0, `${first.fps} frames a second`)
+  await slow.close()
 
   check('nothing was requested from outside the pack and no errors were logged', errors.length === 0, errors.slice(0, 3).join(' | '))
 } catch (e) {

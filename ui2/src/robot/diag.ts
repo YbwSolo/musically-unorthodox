@@ -14,10 +14,12 @@ export interface Diag {
   triangles: number
   clips: number
   joints: number
+  width: number          // the 3D view's size in pixels
+  height: number
   line: string           // what the robot is doing, in words
 }
 
-let diag: Diag = { fps: 0, frameMs: 0, worstMs: 0, target: 60, engineHz: 0, webgl: 'starting', renderer: '', calls: 0, triangles: 0, clips: 0, joints: 0, line: 'Starting up.' }
+let diag: Diag = { fps: 0, frameMs: 0, worstMs: 0, target: 60, engineHz: 0, webgl: 'starting', renderer: '', calls: 0, triangles: 0, clips: 0, joints: 0, width: 0, height: 0, line: 'Starting up.' }
 const listeners = new Set<() => void>()
 
 export function setDiag(patch: Partial<Diag>) {
