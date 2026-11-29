@@ -430,8 +430,8 @@ static int webChecks()
     // ---- the engine moves a control; the page hears of it
     session->get (0).setParam (ids::outputGain, 3.0f);
     pump (400);
-    web->runScript ("window.__muEngine.reportStats({ probe: window.__muEngine.values.get('outputGain')[0] });");
-    const bool echoed = waitFor ([&] { return web->getBridge().lastProbe().isObject(); }, 5000);
+    web->runScript ("window.__muEngine.reportStats({ probe: window.__muEngine.values.get('outputGain')[0], step: 7002 });");
+    const bool echoed = waitFor ([&] { return (int) web->getBridge().lastProbe()["step"] == 7002; }, 5000);
     check (echoed && std::abs ((double) web->getBridge().lastProbe()["probe"] - 3.0) < 0.01, "A change made by the engine reaches the page", juce::JSON::toString (web->getBridge().lastProbe(), true));
     check (web->getBridge().refusedCalls() == 0, "The page made no call the engine had to refuse", juce::String (web->getBridge().refusedCalls()) + " refused");
 
