@@ -366,16 +366,53 @@ static int webChecks()
         note ("Engine messages", "the engine sent " + juce::String (sentHz, 1) + " a second (it aims for " + juce::String (web->getBridge().currentFrameHz()) + "; fewer means this machine's main thread was busy); the page counted "
               + s2["engineHz"].toString() + " a second; " + juce::String (inFlight) + " sent but not yet counted at the page's last report");
         check ((int) s2["engineHz"] >= 8 && inFlight < 120, "Frames sent by the engine arrive at the page and do not pile up", s2["engineHz"].toString() + " a second counted, " + juce::String (inFlight) + " outstanding");
-        if (webgl == "ok") check ((int) s["joints"] == 30 && (int) s["clips"] == 9, "The robot's model, skeleton and clips load", s["joints"].toString() + " joints, " + s["clips"].toString() + " clips");
+        if (webgl == "ok") check ((int) s["joints"] == 30 && (int) s["clips"] == 10, "The robot's model, skeleton and clips load", s["joints"].toString() + " joints, " + s["clips"].toString() + " clips");
     }
     else note ("3D in this web view", "the page never reported its drawing (no 3D, or no animation frames on this machine)");
 
+    // ---- are the controls really on screen? Measured in the page itself: each kind of control is counted, its
+    // place and size read, and the page is asked what is actually on top at its centre.
+    {
+        web->runScript (R"JS((() => {
+            const out = { step: 7001, items: {} };
+            for (const sel of ['.switch', '.knob', '.group', '.meters', '.bay-canvas', '.eq canvas, .eq svg']) {
+                const all = [...document.querySelectorAll(sel)];
+                const e = all[0];
+                if (!e) { out.items[sel] = { n: 0 }; continue; }
+                const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+                const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+                out.items[sel] = { n: all.length, x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height),
+                                   display: cs.display, vis: cs.visibility, op: cs.opacity, bg: cs.backgroundImage.slice(0, 40),
+                                   top: top ? (top.className && top.className.baseVal !== undefined ? top.className.baseVal : String(top.className)) + '<' + top.tagName + '>' : 'nothing' };
+            }
+            out.win = [innerWidth, innerHeight, document.documentElement.scrollHeight, devicePixelRatio];
+            out.font = getComputedStyle(document.documentElement).fontSize;
+            window.__muEngine.reportStats({ probe: JSON.stringify(out), step: 7001 });
+        })())JS");
+        const bool got = waitFor ([&] { return (int) web->getBridge().lastProbe()["step"] == 7001; }, 6000);
+        note ("What the page says is on screen", got ? web->getBridge().lastProbe()["probe"].toString() : juce::String ("the page did not answer"));
+        if (got)
+        {
+            const auto p = juce::JSON::parse (web->getBridge().lastProbe()["probe"].toString());
+            const auto sw = p["items"][".switch"], kn = p["items"][".knob"];
+            check ((int) sw["n"] == 4 && (int) kn["n"] == 4 && (int) sw["w"] > 20 && (int) sw["h"] > 20 && (int) kn["w"] > 20 && (int) kn["h"] > 20,
+                   "The four switches and four knobs are laid out with a real size", juce::String ((int) sw["n"]) + " switches " + sw["w"].toString() + "x" + sw["h"].toString() + ", " + juce::String ((int) kn["n"]) + " knobs " + kn["w"].toString() + "x" + kn["h"].toString());
+        }
+    }
+
    #if JUCE_MAC
-    // a picture of the screen with the real WebKit view on it, so what a Mac actually draws can be looked at
+    // pictures of the screen with the real WebKit view on it, so what a Mac actually draws can be looked at:
+    // one as it is, one with the 3D view switched off so a slow build machine has time to paint everything else
     {
         juce::ChildProcess shot;
         if (shot.start (juce::StringArray { "/usr/sbin/screencapture", "-x", "webcheck-mac.png" })) shot.waitForProcessToFinish (10000);
         note ("Screenshot", juce::File::getCurrentWorkingDirectory().getChildFile ("webcheck-mac.png").existsAsFile() ? "saved as webcheck-mac.png" : "could not be taken on this machine");
+        web->runScript ("window.__muEngine.setOption('bot', 0);");
+        pump (4000);
+        juce::ChildProcess shot2;
+        if (shot2.start (juce::StringArray { "/usr/sbin/screencapture", "-x", "webcheck-mac-controls.png" })) shot2.waitForProcessToFinish (10000);
+        web->runScript ("window.__muEngine.setOption('bot', 1);");
+        pump (2500);
     }
    #endif
 

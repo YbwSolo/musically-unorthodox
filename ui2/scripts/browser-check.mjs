@@ -62,7 +62,7 @@ try {
   check('frames are being drawn', d.fps > 0, `${d.fps} a second in software rendering`)
   check('the engine is heard continuously', d.engineHz > 0, `${d.engineHz} messages a second reached the page (the simulated engine shares one thread with software 3D here)`)
   const scene = /(\d+) triangles in (\d+) draw calls; (\d+) joints, (\d+) clips/.exec(d.text)
-  check('the model has a skeleton and all nine clips', !!scene && +scene[3] === 30 && +scene[4] === 9, scene ? `${scene[3]} joints, ${scene[4]} clips, ${scene[1]} triangles, ${scene[2]} draw calls` : d.text)
+  check('the model has a skeleton and all ten clips', !!scene && +scene[3] === 30 && +scene[4] === 10, scene ? `${scene[3]} joints, ${scene[4]} clips, ${scene[1]} triangles, ${scene[2]} draw calls` : d.text)
   check('the robot says what it is doing', (await page.$eval('.bay-line', (e) => e.textContent)).includes('96 BPM'))
   await page.screenshot({ path: join(out, 'playing.png') })
 

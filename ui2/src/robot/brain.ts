@@ -4,7 +4,7 @@ import type { Frame, SlowState } from '../bridge/protocol'
 // small description of behaviour (which movement, which face, where to look), and the scene acts it out.
 // Keeping it apart is what lets it be tested without a graphics card.
 
-export type BaseClip = 'Idle' | 'IdleLook' | 'Groove' | 'Think' | 'Sleep'
+export type BaseClip = 'Idle' | 'IdleLook' | 'Groove' | 'Think' | 'Sleep' | 'Work'
 export type OneShot = 'Wave' | 'Flinch' | 'Cheer' | 'IdleStretch'
 export type Face = 'calm' | 'groove' | 'alert' | 'think' | 'sleep' | 'happy' | 'excited' | 'focused' | 'listening' | 'confused' | 'surprised' | 'error' | 'processing' | 'wave'
 export type Chest = 'wave' | 'progress' | 'ok' | 'warn' | 'off'
@@ -79,7 +79,11 @@ export function stepBot(m: BotMemory, input: BotInput, dt: number): BotOutput {
   const live = input.frameAge < 0.6
   const playing = live && frame.play && frame.sound
   const bypassed = !!state?.bypass
-  const thinking = !!state && (state.listening || state.tutorBusy || (state.finish > 0 && state.finish < FINISH_DONE) || (state.mastering > 0 && state.mastering < MASTER_DONE))
+  // thinking: listening to the track or answering a question. At the console: an assistant is changing the
+  // settings, or the person is moving a control right now. Neither is ever shown for its own sake.
+  const assisting = !!state && ((state.finish > 0 && state.finish < FINISH_DONE) || (state.mastering > 0 && state.mastering < MASTER_DONE))
+  const thinking = !!state && (state.listening || state.tutorBusy)
+  const atConsole = assisting || !!input.touching
 
   // how loud: momentary loudness from -50 (nothing) to -8 (very loud), quick to rise and slower to fall
   const target = live && frame.sound ? clamp01((frame.mo + 50) / 42) : 0
@@ -111,6 +115,7 @@ export function stepBot(m: BotMemory, input: BotInput, dt: number): BotOutput {
   let base: BaseClip = 'Idle'
   if (bypassed) base = 'Sleep'
   else if (thinking) base = 'Think'
+  else if (atConsole) base = 'Work'
   else if (playing) base = 'Groove'
 
   // when nothing is happening it does not stand like a statue: now and then it looks around or stretches
@@ -161,6 +166,7 @@ export function stepBot(m: BotMemory, input: BotInput, dt: number): BotOutput {
   else if (state && state.finish > 0 && state.finish < FINISH_DONE) line = 'Working on this track.'
   else if (state && state.mastering > 0 && state.mastering < MASTER_DONE) line = 'Working on the master.'
   else if (state?.tutorBusy) line = 'Thinking about your question.'
+  else if (input.touching) line = 'Following your changes on the console.'
   else if (playing) line = frame.bpmKnown ? `Playing at ${Math.round(frame.bpm)} BPM.` : 'Playing.'
   else if (live && frame.sound) line = 'Hearing sound, but the song is stopped.'
   else if (!live) line = 'Waiting for the audio engine.'

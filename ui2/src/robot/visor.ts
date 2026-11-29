@@ -214,6 +214,48 @@ export class ChestDisplay {
   }
 }
 
+/** The screen on MU-01's console: the spectrum of the sound after processing, and the level of each side. */
+export class DeskScreen {
+  readonly canvas: HTMLCanvasElement
+  private ctx: CanvasRenderingContext2D
+  private bars = new Float32Array(24)
+  constructor() {
+    this.canvas = document.createElement('canvas')
+    this.canvas.width = 256; this.canvas.height = 144
+    this.ctx = this.canvas.getContext('2d')!
+  }
+  /** spectrum: decibels at 96 points from 20 Hz to 20 kHz, or null. peaks: left and right in decibels. */
+  draw(spectrum: number[] | null, peaks: number[], off: boolean) {
+    const g = this.ctx, w = 256, h = 144
+    g.fillStyle = '#020202'; g.fillRect(0, 0, w, h)
+    if (off) return
+    g.fillStyle = 'rgba(251,242,13,0.12)'
+    for (let y = 18; y < h - 10; y += 22) g.fillRect(10, y, 196, 1)
+    const n = this.bars.length
+    for (let i = 0; i < n; i++) {
+      let v = 0
+      if (spectrum && spectrum.length) {
+        const a = Math.floor((i / n) * spectrum.length), b = Math.max(a + 1, Math.floor(((i + 1) / n) * spectrum.length))
+        let top = -120
+        for (let k = a; k < b; k++) top = Math.max(top, spectrum[k])
+        v = Math.max(0, Math.min(1, (top + 84) / 72))
+      }
+      this.bars[i] = v > this.bars[i] ? v : Math.max(v, this.bars[i] - 0.04)
+      const bar = Math.max(2, this.bars[i] * (h - 28))
+      g.fillStyle = YELLOW
+      g.fillRect(12 + i * 8.1, h - 12 - bar, 6, bar)
+    }
+    for (let c = 0; c < 2; c++) {
+      const level = Math.max(0, Math.min(1, ((peaks[c] ?? -90) + 48) / 48))
+      for (let k = 0; k < 12; k++) {
+        const lit = level * 12 > k + 0.5
+        g.fillStyle = k >= 10 ? (lit ? RED : 'rgba(255,59,48,0.14)') : (lit ? YELLOW : 'rgba(251,242,13,0.12)')
+        g.fillRect(216 + c * 16, h - 20 - k * 10, 12, 7)
+      }
+    }
+  }
+}
+
 function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   r = Math.max(0, Math.min(r, w / 2, h / 2))
   g.beginPath()

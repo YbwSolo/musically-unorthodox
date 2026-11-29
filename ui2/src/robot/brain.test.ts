@@ -32,10 +32,18 @@ describe('the robot follows the engine', () => {
     expect(stepBot(m, clipped, 1 / 30).oneShot).toBeNull()
     expect(stepBot(m, clipped, 1 / 30).face).toBe('alert')
   })
-  it('thinks while an assistant works and cheers when it finishes', () => {
+  it('works at the console while an assistant changes the settings and cheers when it finishes', () => {
     const m = newMemory()
-    expect(run(m, input({ state: { ...state, finish: 1 } }), 0.2).base).toBe('Think')
+    expect(run(m, input({ state: { ...state, finish: 1 } }), 0.2).base).toBe('Work')
     expect(stepBot(m, input({ state: { ...state, finish: FINISH_DONE } }), 1 / 30).oneShot).toBe('Cheer')
+  })
+  it('thinks while it listens or answers, and goes to the console only while something is being changed', () => {
+    expect(stepBot(newMemory(), input({ state: { ...state, listening: true } }), 1 / 30).base).toBe('Think')
+    expect(stepBot(newMemory(), input({ state: { ...state, tutorBusy: true } }), 1 / 30).base).toBe('Think')
+    const touched = stepBot(newMemory(), input({ touching: true }), 1 / 30)
+    expect(touched.base).toBe('Work')
+    expect(touched.line).toBe('Following your changes on the console.')
+    expect(stepBot(newMemory(), input({}), 1 / 30).base).not.toBe('Work')
   })
   it('does not cheer for a result that was already there when the window opened', () => {
     expect(stepBot(newMemory(), input({ state: { ...state, finish: FINISH_DONE } }), 1 / 30).oneShot).toBeNull()

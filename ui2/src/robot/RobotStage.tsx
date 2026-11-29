@@ -2,7 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import { engine, useOptions, usePaused } from '../bridge/engine'
 import { newMemory, stepBot } from './brain'
 import { getDiag, setDiag } from './diag'
-import { RobotScene } from './scene'
+import { RobotScene, type DeskData } from './scene'
+
+// the console's twelve faders: the eight EQ bands' gains (from the engine's own EQ state), then these settings
+const DESK_PARAMS = ['compThreshold', 'compRatio', 'satDrive', 'outputGain']
+const deskData: DeskData = { faders: new Array(12).fill(0.5), spectrum: null }
+function readDesk(): DeskData {
+  const bands = engine.eq?.bands
+  for (let i = 0; i < 8; i++) { const b = bands?.[i]; deskData.faders[i] = b && b.on && engine.eq?.on ? Math.max(0, Math.min(1, 0.5 + b.g / 36)) : 0.5 }
+  for (let j = 0; j < 4; j++) deskData.faders[8 + j] = engine.values.get(DESK_PARAMS[j])?.[1] ?? 0.5
+  deskData.spectrum = engine.spec?.post ?? null
+  return deskData
+}
 
 // The window the robot lives behind. This component owns the drawing loop and everything about when not to
 // draw: a hidden or closed plugin window draws nothing, a window in the background draws slowly, and if the
@@ -36,7 +47,7 @@ export function RobotStage({ gfx }: { gfx: number }) {
 
     // each graphics mode loads its own version of MU-01: 30,000 triangles with 2K textures, 15,000 with 1K,
     // or 7,000 with 512-pixel textures
-    scene.load(`./models/mu01_${gfx >= 2 ? 'high' : gfx === 1 ? 'low' : 'min'}.glb`).then(() => {
+    scene.load(`./models/mu01_${gfx >= 2 ? 'high' : gfx === 1 ? 'low' : 'min'}.glb`, './models/mu_desk.glb').then(() => {
       if (disposed) return
       ready = true
       const info = scene.info()
@@ -56,6 +67,7 @@ export function RobotStage({ gfx }: { gfx: number }) {
     }
     const onLeave = () => { pointer = null }
     const onClick = () => { clicked = true }
+    engine.want(DESK_PARAMS)
     window.addEventListener('pointermove', onMove)
     document.documentElement.addEventListener('pointerleave', onLeave)
     canvas.addEventListener('click', onClick)
@@ -93,7 +105,7 @@ export function RobotStage({ gfx }: { gfx: number }) {
         touching: now - engine.touched.at < 1200, problem: engine.state?.update.phase === 7,
       }, dt)
       clicked = false
-      if (ready) scene.update(dt, out, engine.frame)
+      if (ready) scene.update(dt, out, engine.frame, readDesk())
       const ms = performance.now() - t0
       drawn++; spent += ms; worst = Math.max(worst, ms)
       if (out.line !== getDiag().line && getDiag().webgl === 'ok') setDiag({ line: out.line })

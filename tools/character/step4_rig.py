@@ -156,5 +156,10 @@ def bind(obj, single=None):
     obj.parent = rig
 
 bind(body); bind(visor, "Head"); bind(chest, "Chest")
-bpy.ops.wm.save_as_mainfile(filepath=dst)
+# drop the bake leftovers so the file holds only what the character uses
+for im in list(bpy.data.images):
+    if im.users == 0:
+        bpy.data.images.remove(im)
+bpy.data.orphans_purge(do_recursive=True)
+bpy.ops.wm.save_as_mainfile(filepath=dst, compress=True)
 print("saved", dst, "tris", len(me.polygons), "zones", np.bincount(zone).tolist())

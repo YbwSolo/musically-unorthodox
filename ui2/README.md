@@ -86,12 +86,20 @@ The page works from names, so a new export only has to keep them:
 
 | Kind | Names | Notes |
 | --- | --- | --- |
-| Clips that loop | `Idle`, `IdleLook`, `Groove`, `Think`, `Sleep` | `Groove` must be exactly two beats long with the low point of the bounce on each beat: it is placed by the song's beat position |
+| Clips that loop | `Idle`, `IdleLook`, `Groove`, `Think`, `Sleep`, `Work` | `Groove` must be exactly two beats long with the low point of the bounce on each beat: it is placed by the song's beat position |
 | Clips that play once | `Wave`, `Flinch`, `Cheer`, `IdleStretch` | They start and end in the standing pose |
 | Joints | `Head`, `Chest` | Turned in code on top of the clips (looking at the pointer). Their own axes must be X left, Y up, Z forward |
 | Mesh | `Visor` | A curved screen just over the visor glass with texture coordinates 0 to 1. The face is drawn onto it as added light, so the glass underneath keeps its reflections |
 | Mesh | `ChestDisplay` | A flat screen in the lower chest panel |
 | Materials | `mu_head`, `mu_body`, `mu_legs` | The same textures three times. Each one's glow is driven separately: headphone badges, chest badge, piano-key soles |
+
+`Work` is MU-01 at his console. It plays only while an assistant is changing settings or the person is moving
+a control.
+
+`mu_desk.glb` is the MU console, an original design built by `tools/character/build_desk.py` in the same
+space as the character. Its twelve faders (`Fader_00` to `Fader_11`, children of `DeskTop`) are moved by the
+plugin's real settings: the eight EQ band gains, then compressor threshold, ratio, drive and output. `DeskScreen`
+shows the real spectrum after processing and the level of each side.
 
 A clip that is missing falls back to `Idle`. The character faces +Z and stands on the origin; the page scales
 it to the room, so the size it was modelled at does not matter.

@@ -7,6 +7,7 @@ The same code drives Blender (for export) and can be read as the specification o
 import math
 from mathutils import Quaternion, Vector, Euler
 import mu01_rig
+import mu_desk_layout as DESK
 
 TAU = math.tau
 BONES = mu01_rig.bones()
@@ -291,12 +292,36 @@ def idle_stretch(t):
     return plant_feet(p)
 
 
+def work(t):
+    """At the console: the right hand rides one channel fader, then another; the left rests on a bus fader.
+    Shown only while something is really being changed."""
+    p = Pose()
+    nod = math.sin(TAU * t / 4)
+    p.offset = Vector((0, -0.012, -0.012))
+    p.turn("Spine", E(6, 0, 0)); p.turn("Chest", E(6 + 0.6 * nod, 0, 0))
+    p.turn("Head", E(3 + 2 * nod, 0, 7 * math.sin(TAU * t / 4 + 0.6)))
+    p.both("Shoulder", E(0, -3, 0))
+    fingers = Vector((0, -0.6, -0.8)); palm = Vector((0, 0.8, -0.6))
+    # right hand: fader 3 for the first half, fader 5 for the second, lifting as it crosses
+    hop = ease((t - 1.6) / 0.4) - ease((t - 3.6) / 0.4)
+    lift = 0.03 * math.sin(math.pi * hop) if 0 < hop < 1 else 0.0
+    x = DESK.FADER_X[3] + (DESK.FADER_X[5] - DESK.FADER_X[3]) * hop
+    v = 0.55 + 0.22 * math.sin(TAU * t / 2)
+    tip = DESK.fader_point(x, v) + DESK.Nrm * lift
+    reach(p, ".R", tip - fingers.normalized() * 0.235, pole=(-0.7, 0.4, -1), hand=hand_turn(".R", fingers, palm))
+    tip = DESK.fader_point(DESK.FADER_X[9], 0.6 + 0.05 * math.sin(TAU * t / 4 + 2.0))
+    reach(p, ".L", tip - fingers.normalized() * 0.235, pole=(0.7, 0.4, -1), hand=hand_turn(".L", fingers, palm))
+    p.both("Fingers1", E(0, 10, 0)); p.both("Fingers2", E(0, 22, 0)); p.both("Thumb1", E(0, 0, 6))
+    return plant_feet(p)
+
+
 #         name           function      seconds  loops
 CLIPS = [("Idle",        idle,         4.0, True),
          ("IdleLook",    idle_look,    6.0, True),
          ("Groove",      groove,       2.0, True),
          ("Think",       think,        3.0, True),
          ("Sleep",       sleep,        4.0, True),
+         ("Work",        work,         4.0, True),
          ("Wave",        wave,         2.4, False),
          ("Flinch",      flinch,       0.7, False),
          ("Cheer",       cheer,        1.6, False),

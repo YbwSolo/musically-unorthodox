@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { Frame } from '../bridge/protocol'
 import { grooveTime, type BaseClip, type BotOutput, type OneShot } from './brain'
-import { ChestDisplay, Visor } from './visor'
+import { ChestDisplay, DeskScreen, Visor } from './visor'
 
 // The robot's room and the robot in it, drawn in real time with WebGL.
 //
@@ -16,6 +16,10 @@ const YELLOW = 0xfbf20d
 const ONE_SHOTS: OneShot[] = ['Wave', 'Flinch', 'Cheer', 'IdleStretch']
 /** how tall the character stands in the room, whatever size it was modelled at */
 const HEIGHT = 1.6
+
+/** What the console shows, all of it real: twelve fader positions 0..1 (the eight EQ bands' gains, then compressor
+    threshold, ratio, drive and output), and the spectrum after processing. */
+export interface DeskData { faders: number[]; spectrum: number[] | null }
 
 export interface SceneInfo { renderer: string; calls: number; triangles: number; clips: string[]; joints: number }
 
@@ -36,6 +40,10 @@ export class RobotScene {
   private glowBody: THREE.MeshStandardMaterial[] = []
   private glowLegs: THREE.MeshStandardMaterial[] = []
   private fit = 1
+  private faders: { node: THREE.Object3D; z0: number; travel: number; at: number }[] = []
+  private deskScreen = new DeskScreen()
+  private deskTexture: THREE.CanvasTexture
+  private stage = new THREE.Group()
   private visor = new Visor()
   private visorTexture: THREE.CanvasTexture
   private chestPanel = new ChestDisplay()
@@ -76,8 +84,8 @@ export class RobotScene {
     this.scene.environment = this.env
     this.scene.environmentIntensity = 0.42
 
-    this.camera.position.set(0, 0.98, 3.75)
-    this.camera.lookAt(0, 0.84, 0)
+    this.camera.position.set(0, 1.52, 3.72)
+    this.camera.lookAt(0, 0.8, 0)
 
     this.key = new THREE.DirectionalLight(0xfff6e8, 1.9)
     this.key.position.set(1.8, 3.4, 2.6)
@@ -102,6 +110,10 @@ export class RobotScene {
     this.chestTexture = new THREE.CanvasTexture(this.chestPanel.canvas)
     this.chestTexture.colorSpace = THREE.SRGBColorSpace
     this.chestTexture.flipY = false
+    this.deskTexture = new THREE.CanvasTexture(this.deskScreen.canvas)
+    this.deskTexture.colorSpace = THREE.SRGBColorSpace
+    this.deskTexture.flipY = false
+    this.scene.add(this.stage)
   }
 
   /** The robot's room: a platform, a back wall with a working level meter, rails and a cable. */
@@ -144,15 +156,18 @@ export class RobotScene {
     this.scene.add(cable)
   }
 
-  async load(url: string): Promise<void> {
-    const gltf = await new GLTFLoader().loadAsync(url)
+  async load(url: string, deskUrl?: string): Promise<void> {
+    const loader = new GLTFLoader()
+    const [gltf, desk] = await Promise.all([loader.loadAsync(url), deskUrl ? loader.loadAsync(deskUrl).catch(() => null) : Promise.resolve(null)])
     const model = gltf.scene
     this.model = model
     // stand it on the floor at the room's scale
     const box = new THREE.Box3().setFromObject(model)
     this.fit = HEIGHT / Math.max(0.01, box.max.y - box.min.y)
-    model.scale.setScalar(this.fit)
-    model.position.y = -box.min.y * this.fit + 0.028
+    // the character and its console were modelled in one space, so they share one placement
+    this.stage.scale.setScalar(this.fit)
+    this.stage.position.set(0, -box.min.y * this.fit + 0.028, -0.2)
+    if (desk) this.addDesk(desk.scene)
     model.traverse((o) => {
       const mesh = o as THREE.Mesh
       if (mesh.isMesh) {
@@ -180,7 +195,7 @@ export class RobotScene {
     this.head = model.getObjectByName('Head') ?? null
     this.chest = model.getObjectByName('Chest') ?? null
     this.antenna = model.getObjectByName('Antenna') ?? null
-    this.scene.add(model)
+    this.stage.add(model)
 
     this.mixer = new THREE.AnimationMixer(model)
     for (const clip of gltf.animations) {
@@ -190,6 +205,30 @@ export class RobotScene {
       this.actions.set(clip.name, action)
     }
     this.mixer.addEventListener('finished', (e) => { if (e.action === this.shot) { e.action.fadeOut(0.3); this.shot = null } })
+  }
+
+  /** MU-01's console: its faders are moved by the plugin's real settings and its screen shows the real spectrum. */
+  private addDesk(desk: THREE.Object3D) {
+    desk.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      if (mesh.isMesh) {
+        mesh.castShadow = true; mesh.receiveShadow = true
+        const mat = mesh.material as THREE.MeshStandardMaterial
+        if (mat?.name === 'glow') this.glow.push(mat)
+        if (o.name === 'DeskScreen') {
+          mesh.castShadow = false
+          mesh.material = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: this.deskTexture, emissiveIntensity: 1.15, roughness: 0.18, metalness: 0 })
+        }
+      }
+      const m = /^Fader_(\d+)$/.exec(o.name)
+      if (m) {
+        // the slot runs along the fader's own -Z here (the model's +Y); 0 is the end nearest the viewer
+        const travel = Number(o.userData.travel ?? 0.125), y0 = Number(o.userData.y0 ?? 0.085)
+        this.faders[+m[1]] = { node: o, z0: -y0, travel, at: 0.6 }
+        o.traverse((c) => { c.castShadow = false })          // too small to matter, and twelve fewer draws in the shadow pass
+      }
+    })
+    this.stage.add(desk)
   }
 
   setSize(width: number, height: number) {
@@ -219,7 +258,7 @@ export class RobotScene {
     this.shot = a
   }
 
-  update(dt: number, out: BotOutput, frame: Frame) {
+  update(dt: number, out: BotOutput, frame: Frame, deskData?: DeskData) {
     const still = this.gfx === 0
     if (this.mixer && still) {
       // performance mode: one held pose. Blending still runs for the half second after a change so it settles.
@@ -261,7 +300,7 @@ export class RobotScene {
       this.euler.set(0, 0, Math.sin(performance.now() * 0.02) * 0.25 * out.energy)
       this.antenna.quaternion.multiply(this.lookQ.setFromEuler(this.euler))
     }
-    if (this.model) this.model.scale.y = this.fit * (1 - 0.01 * out.pulse * out.energy)
+    if (this.model) this.model.scale.y = 1 - 0.01 * out.pulse * out.energy
 
     const asleep = out.face === 'sleep', alert = out.face === 'alert'
     for (const m of this.glow) m.emissiveIntensity = asleep ? 0.08 : 0.5 + 0.9 * out.energy + 0.4 * out.pulse
@@ -290,6 +329,18 @@ export class RobotScene {
     this.visorTexture.needsUpdate = true
     this.chestPanel.draw(out.chest, this.levels, (performance.now() / 4000) % 1)
     this.chestTexture.needsUpdate = true
+    if (this.faders.length && deskData) {
+      // motor faders: each glides to where its setting really is
+      for (let i = 0; i < this.faders.length; i++) {
+        const f = this.faders[i]
+        if (!f) continue
+        const want = Math.max(0, Math.min(1, deskData.faders[i] ?? 0.5))
+        f.at += (want - f.at) * Math.min(1, dt * 14)
+        f.node.position.z = f.z0 - f.travel * f.at
+      }
+      this.deskScreen.draw(deskData.spectrum, frame.pk, out.face === 'sleep')
+      this.deskTexture.needsUpdate = true
+    }
     this.renderer.render(this.scene, this.camera)
   }
 
@@ -313,6 +364,7 @@ export class RobotScene {
     })
     this.visorTexture.dispose()
     this.chestTexture.dispose()
+    this.deskTexture.dispose()
     this.env.dispose()
     this.renderer.dispose()
     this.renderer.forceContextLoss()      // hand the graphics memory back now, not when the page is next tidied

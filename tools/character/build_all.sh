@@ -13,4 +13,5 @@ for spec in "MU01_lod0 2048 1024 high" "MU01_lod1 1024 512 low" "MU01_lod2 512 2
   python3 -I "$HERE/step4_rig.py" "$WORK/step2_$1.blend" "$1" "$WORK/tex" "$WORK/step4_$1.blend"
   python3 -I "$HERE/step5_export.py" "$WORK/step4_$1.blend" "$OUT/mu01_$4.glb" "$WORK/step5_$1.blend" "$3"
 done
+python3 -I "$HERE/build_desk.py" "$OUT/mu_desk.glb" "$WORK/desk.blend"
 ls -la "$OUT"

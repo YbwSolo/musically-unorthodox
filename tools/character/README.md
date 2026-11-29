@@ -21,6 +21,7 @@ About two and a half minutes on two processor cores.
 | 3 | `step3_textures.py` | Removes the painted eyes so the live face can be drawn there, turns the visor into black glass, packs roughness and metal, and makes the glow picture (headphone badges, chest badge, piano-key soles) |
 | 4 | `step4_rig.py` | Three material zones, the visor and chest screens, the 30-bone skeleton and the skin weights (`mu01_rig.py`) |
 | 5 | `step5_export.py` | Bakes the clip library (`mu01_motion.py`) onto the skeleton and writes the GLB |
+| desk | `build_desk.py` | Builds the MU console from boxes and cylinders (about 5,700 triangles, no textures). `mu_desk_layout.py` holds its position and fader layout, shared with the movements so MU-01's hands land on the faders |
 
 ## What to know before changing it
 

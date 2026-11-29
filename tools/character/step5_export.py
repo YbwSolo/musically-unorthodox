@@ -41,7 +41,7 @@ for name, fn, seconds, loops in M.CLIPS:
 for pb in rig.pose.bones:
     pb.rotation_quaternion = (1, 0, 0, 0); pb.location = (0, 0, 0)
 
-bpy.ops.wm.save_as_mainfile(filepath=dst)
+bpy.ops.wm.save_as_mainfile(filepath=dst, compress=True)
 for o in scene.objects: o.select_set(True)
 bpy.ops.export_scene.gltf(
     filepath=glb, export_format="GLB", use_selection=False,

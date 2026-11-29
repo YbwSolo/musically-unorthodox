@@ -58,7 +58,7 @@ jobs:
           ./build/Release/MUWebCheck web 2>&1 | tee dist-preview/webcheck-mac.log
           echo "exit code ${PIPESTATUS[0]}" >> dist-preview/webcheck-mac.log
           [ -f webcheck.json ] && mv webcheck.json dist-preview/webcheck-mac.json || true
-          [ -f webcheck-mac.png ] && mv webcheck-mac.png dist-preview/webcheck-mac.png || true
+          for f in webcheck-mac*.png; do [ -f "$f" ] && mv "$f" dist-preview/ ; done; true
 
       - name: AU validation
         run: |
@@ -67,7 +67,7 @@ jobs:
 
       - name: Build installer
         run: |
-          mkdir -p keep && cp dist-preview/webcheck-mac.* keep/ 2>/dev/null || true
+          mkdir -p keep && cp dist-preview/webcheck-mac* keep/ 2>/dev/null || true
           bash scripts/make_preview_installer.sh build/MusicallyUnorthodox_artefacts/Release "${GITHUB_RUN_NUMBER}"
           cp keep/* dist-preview/ 2>/dev/null || true
           cp ui2/check-out/report.json dist-preview/browsercheck-mac.json 2>/dev/null || true
