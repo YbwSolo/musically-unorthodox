@@ -165,7 +165,8 @@ try {
   let governor = 0
   for (let i = 0; i < 50 && governor < 2; i++) { await sleep(500); governor = +(await slow.$eval('.diag', (e) => e.dataset.governor)) }
   // the page steps down when it draws under half of the 60 it aims for; between 25 and 35 either outcome is fair
-  if (first.fps < 25) check('3D that cannot keep up is stepped down and then switched off, and the page says so', governor === 2 && (await slow.$eval('.bay-note', (e) => e.textContent)).includes('too slow'), `${first.fps} frames a second at first`)
+  // too slow at high graphics: it must step down. Low graphics may then keep up (and it stops there) or not (robot off, with a note).
+  if (first.fps < 25) check('3D that cannot keep up is stepped down, and switched off with a note if low graphics cannot keep up either', governor === 1 || (governor === 2 && (await slow.$eval('.bay-note', (e) => e.textContent)).includes('too slow')), `${first.fps} frames a second at first, safeguard level ${governor}`)
   else if (first.fps > 35) check('3D keeps up here, so the page leaves it alone', governor === 0, `${first.fps} frames a second`)
   else check('3D is borderline here; whatever the page decided, it is consistent', governor === 0 || !!(await slow.$('.bay-view')), `${first.fps} frames a second, safeguard level ${governor}`)
   await slow.close()
