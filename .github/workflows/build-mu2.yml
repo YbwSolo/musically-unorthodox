@@ -58,6 +58,7 @@ jobs:
           ./build/Release/MUWebCheck web 2>&1 | tee dist-preview/webcheck-mac.log
           echo "exit code ${PIPESTATUS[0]}" >> dist-preview/webcheck-mac.log
           [ -f webcheck.json ] && mv webcheck.json dist-preview/webcheck-mac.json || true
+          [ -f webcheck-mac.png ] && mv webcheck-mac.png dist-preview/webcheck-mac.png || true
 
       - name: AU validation
         run: |
@@ -142,3 +143,4 @@ jobs:
             out/*.zip
             out/*.json
             out/*.log
+            out/*.png

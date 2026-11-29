@@ -11,7 +11,7 @@ import { RobotScene } from './scene'
 // its frame rate for six seconds running, the page steps down (low graphics, then no robot) and says so.
 const governorOn = new URLSearchParams(location.search).get('governor') !== 'off'
 
-export function RobotStage({ quality }: { quality: number }) {
+export function RobotStage({ gfx }: { gfx: number }) {
   const options = useOptions()
   const paused = usePaused()
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -24,7 +24,7 @@ export function RobotStage({ quality }: { quality: number }) {
     const canvas = canvasRef.current
     if (!canvas) return
     let scene: RobotScene
-    try { scene = new RobotScene(canvas, quality) }
+    try { scene = new RobotScene(canvas, gfx) }
     catch { setProblem('unavailable'); setDiag({ webgl: 'unavailable', line: '3D is not available on this computer.' }); return }
     setProblem('')
     setDiag({ webgl: 'starting' })
@@ -76,7 +76,9 @@ export function RobotStage({ quality }: { quality: number }) {
       // full rate and the rest at 10. (Whether the host program is in front is reported but not acted on yet:
       // a host that runs plugins in a helper process may never count as being in front.)
       let target = fps.current === 30 || reduced ? 30 : 60
-      if (!engine.frame.lead) target = 10
+      if (gfx === 1) target = Math.min(target, 30)        // low graphics: 30 at most
+      if (gfx === 0) target = 6                           // performance mode: a still pose needs very few frames
+      if (!engine.frame.lead) target = Math.min(target, 10)
       if (now - lastDraw < 1000 / target - 2) return
       lastDraw = now
       const dt = Math.min(0.1, (now - last) / 1000)
@@ -86,6 +88,7 @@ export function RobotStage({ quality }: { quality: number }) {
       const out = stepBot(memory, {
         frame: engine.frame, state: engine.state, frameAge: (now - engine.frameAt) / 1000,
         pointer, pointerAge: (now - pointerAt) / 1000, clicked,
+        touching: now - engine.touched.at < 1200, problem: engine.state?.update.phase === 7,
       }, dt)
       clicked = false
       if (ready) scene.update(dt, out, engine.frame)
@@ -99,7 +102,7 @@ export function RobotStage({ quality }: { quality: number }) {
         const fpsNow = Math.round(drawn / seconds)
         setDiag({ fps: fpsNow, frameMs: +(spent / Math.max(1, drawn)).toFixed(2), worstMs: +worst.toFixed(1), target, calls: info.calls, triangles: info.triangles, width: canvas.width, height: canvas.height })
         // only the window being used is judged, and only once the model is up
-        slowWindows = ready && target >= 30 && fpsNow < target * 0.5 ? slowWindows + 1 : 0
+        slowWindows = ready && (target >= 30 ? fpsNow < target * 0.5 : gfx === 0 && engine.frame.lead && fpsNow < 3) ? slowWindows + 1 : 0
         if (governorOn && slowWindows >= 3) { slowWindows = 0; engine.escalate() }
         drawn = 0; spent = 0; worst = 0; windowStart = now
       }
@@ -122,12 +125,12 @@ export function RobotStage({ quality }: { quality: number }) {
       stopListening()
       scene.dispose()
     }
-  }, [quality, attempt])
+  }, [gfx, attempt])
 
   return (
     <div className="bay-view" data-paused={paused || undefined}>
       {/* a new canvas for every attempt: a canvas that has lost its context cannot be given a fresh one */}
-      <canvas key={`${attempt}-${quality}`} ref={canvasRef} className="bay-canvas" aria-label="The MU robot. Click it to say hello." />
+      <canvas key={`${attempt}-${gfx}`} ref={canvasRef} className="bay-canvas" aria-label="The MU robot. Click it to say hello." />
       {problem && (
         <div className="bay-note" role="status">
           <strong>{problem === 'lost' ? 'The 3D view stopped' : 'No 3D on this computer'}</strong>

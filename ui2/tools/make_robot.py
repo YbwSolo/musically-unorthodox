@@ -140,7 +140,6 @@ part(K, "Hips", rounded_box((0.32, 0.13, 0.22), (0, 0.515, 0), 0.05))
 part(C, "Spine", cylinder((0, 0.56, 0), (0, 0.68, 0), 0.085))
 part(Y, "Chest", rounded_box((0.44, 0.36, 0.28), (0, 0.83, 0), 0.09))
 part(K, "Chest", rounded_box((0.26, 0.17, 0.03), (0, 0.84, 0.136), 0.012))            # chest plate
-part(G, "Chest", cylinder((0, 0.84, 0.150), (0, 0.84, 0.158), 0.034, seg=28))        # chest light
 part(C, "Chest", cylinder((0.07, 0.775, 0.150), (0.07, 0.775, 0.158), 0.012))        # two small screws on the plate
 part(C, "Chest", cylinder((-0.07, 0.775, 0.150), (-0.07, 0.775, 0.158), 0.012))
 part(C, "Neck", cylinder((0, 0.99, 0), (0, 1.09, 0), 0.05))
@@ -172,8 +171,9 @@ MATERIALS = {
     "chrome": ((0.78, 0.78, 0.80, 1.0),    1.0,  0.16, (0, 0, 0)),
     "glow":   ((0.10, 0.09, 0.0, 1.0),     0.0,  0.5,  (1.0, 0.90, 0.05)),
     "visor":  ((0.0, 0.0, 0.0, 1.0),       0.0,  0.25, (1.0, 1.0, 1.0)),
+    "chest":  ((0.0, 0.0, 0.0, 1.0),       0.0,  0.25, (1.0, 1.0, 1.0)),
 }
-MAT_ORDER = ["yellow", "black", "chrome", "glow", "visor"]
+MAT_ORDER = ["yellow", "black", "chrome", "glow", "visor", "chest"]
 
 # ---------------------------------------------------------------- animation
 def q_mul(a, b):
@@ -310,7 +310,7 @@ def build():
     buf = Buf()
     # one primitive per material, every vertex bound to exactly one joint
     prims = []
-    for mat in MAT_ORDER[:-1]:
+    for mat in MAT_ORDER[:-2]:
         pos, nrm, jnt, wgt, idx = [], [], [], [], []
         for m, joint, (v, n, t) in PARTS:
             if m != mat: continue
@@ -346,6 +346,15 @@ def build():
     visor_node = len(nodes)
     nodes.append({"name": "Visor", "mesh": 1})
     nodes[first_joint + JI["Head"]].setdefault("children", []).append(visor_node)
+    # the chest display: a second flat panel, on the chest plate, that the plugin also paints
+    cw, ch, cz, cyy = 0.225, 0.10, 0.1525, 0.845 - JPOS["Chest"][1]
+    cpos = [(-cw / 2, cyy - ch / 2, cz), (cw / 2, cyy - ch / 2, cz), (cw / 2, cyy + ch / 2, cz), (-cw / 2, cyy + ch / 2, cz)]
+    chest_prim = {"attributes": {"POSITION": buf.accessor(cpos, "VEC3", FLOAT, "f", ARRAY, minmax=True),
+                                 "NORMAL": buf.accessor([(0, 0, 1)] * 4, "VEC3", FLOAT, "f", ARRAY),
+                                 "TEXCOORD_0": buf.accessor([(0, 1), (1, 1), (1, 0), (0, 0)], "VEC2", FLOAT, "f", ARRAY)},
+                  "indices": buf.accessor([0, 1, 2, 0, 2, 3], "SCALAR", USHORT, "H", ELEMENT), "material": MAT_ORDER.index("chest")}
+    nodes.append({"name": "ChestDisplay", "mesh": 2})
+    nodes[first_joint + JI["Chest"]].setdefault("children", []).append(len(nodes) - 1)
 
     ibm = []
     for name, _, pos in JOINTS:
@@ -380,7 +389,7 @@ def build():
     while len(buf.data) % 4: buf.data.append(0)
     gltf = {"asset": {"version": "2.0", "generator": "Musically Unorthodox make_robot.py (placeholder character)"},
             "scene": 0, "scenes": [{"name": "Scene", "nodes": [0]}], "nodes": nodes,
-            "meshes": [{"name": "Body", "primitives": prims}, {"name": "Visor", "primitives": [visor_prim]}],
+            "meshes": [{"name": "Body", "primitives": prims}, {"name": "Visor", "primitives": [visor_prim]}, {"name": "ChestDisplay", "primitives": [chest_prim]}],
             "skins": [skin], "materials": materials, "animations": animations,
             "accessors": buf.accessors, "bufferViews": buf.views, "buffers": [{"byteLength": len(buf.data)}]}
     text = json.dumps(gltf, separators=(",", ":")).encode()

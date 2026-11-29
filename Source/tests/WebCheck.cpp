@@ -370,6 +370,15 @@ static int webChecks()
     }
     else note ("3D in this web view", "the page never reported its drawing (no 3D, or no animation frames on this machine)");
 
+   #if JUCE_MAC
+    // a picture of the screen with the real WebKit view on it, so what a Mac actually draws can be looked at
+    {
+        juce::ChildProcess shot;
+        if (shot.start (juce::StringArray { "/usr/sbin/screencapture", "-x", "webcheck-mac.png" })) shot.waitForProcessToFinish (10000);
+        note ("Screenshot", juce::File::getCurrentWorkingDirectory().getChildFile ("webcheck-mac.png").existsAsFile() ? "saved as webcheck-mac.png" : "could not be taken on this machine");
+    }
+   #endif
+
     // ---- the page moves a control; the host sees one gesture
     host = {};
     web->runScript ("window.__muEngine.want(['outputGain']); setTimeout(() => window.__muEngine.tap('outputGain', -6), 150);");
@@ -416,7 +425,7 @@ static int webChecks()
     first->setVisible (true);
     const bool resumed = waitFor ([&] { return ! web->getBridge().isPaused() && (! reported || web->getBridge().uiStatsCount() > afterHide); }, 9000);
     check (resumed, "Shown again, it carries on");
-    if (reported) note ("The page's own safeguard", juce::String ((int) web->getBridge().lastUiStats()["governor"] == 0 ? "3D kept up, nothing was stepped down" : (int) web->getBridge().lastUiStats()["governor"] == 1 ? "3D was too slow here: stepped down to low graphics" : "3D was too slow here: the robot was switched off"));
+    if (reported) note ("The page's own safeguard", juce::String ((int) web->getBridge().lastUiStats()["governor"] == 0 ? "3D kept up, nothing was stepped down" : (int) web->getBridge().lastUiStats()["governor"] == 1 ? "3D was too slow here: stepped down to low graphics" : (int) web->getBridge().lastUiStats()["governor"] == 2 ? "3D was too slow here: stepped down to performance mode" : "3D was too slow here: the robot was switched off"));
 
     // ---- the page's own size switch (the web view covers the corner a native interface is dragged by)
     web->runScript ("window.__muEngine.setSize(2);");

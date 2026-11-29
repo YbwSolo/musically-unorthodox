@@ -3,7 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import type { Frame } from '../bridge/protocol'
 import { grooveTime, type BaseClip, type BotOutput, type OneShot } from './brain'
-import { Visor } from './visor'
+import { ChestDisplay, Visor } from './visor'
 
 // The robot's room and the robot in it, drawn in real time with WebGL.
 //
@@ -32,6 +32,10 @@ export class RobotScene {
   private glow: THREE.MeshStandardMaterial[] = []
   private visor = new Visor()
   private visorTexture: THREE.CanvasTexture
+  private chestPanel = new ChestDisplay()
+  private chestTexture: THREE.CanvasTexture
+  private levels = new Float32Array(40)
+  private sinceLevel = 0
   private ring: THREE.MeshStandardMaterial
   private meterLeds: THREE.MeshStandardMaterial[] = []
   private key: THREE.DirectionalLight
@@ -43,13 +47,18 @@ export class RobotScene {
   private euler = new THREE.Euler()
   private meterLevel = 0
 
-  constructor(canvas: HTMLCanvasElement, private quality: number) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality > 0, alpha: false, powerPreference: 'default' })
+  /** gfx: 3 high, 2 standard, 1 low, 0 performance. Each changes what is actually drawn:
+      high      full resolution (up to 2x), smooth edges, 2048 shadows
+      standard  up to 1.5x resolution, smooth edges, 1024 shadows
+      low       1x resolution, no edge smoothing, no shadows, no rim light
+      performance  as low, and the character holds a still pose: only its face, lights and head move */
+  constructor(canvas: HTMLCanvasElement, private gfx: number) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: gfx >= 2, alpha: false, powerPreference: 'default' })
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     // a tone curve that keeps strong colours strong: the yellow has to stay MU yellow under bright light
     this.renderer.toneMapping = THREE.NeutralToneMapping
     this.renderer.toneMappingExposure = 0.95
-    this.renderer.shadowMap.enabled = quality > 0
+    this.renderer.shadowMap.enabled = gfx >= 2
 
     this.scene.background = new THREE.Color(0x060607)
     this.scene.fog = new THREE.Fog(0x060607, 4.2, 8)
@@ -66,9 +75,9 @@ export class RobotScene {
 
     this.key = new THREE.DirectionalLight(0xfff6e8, 1.9)
     this.key.position.set(1.8, 3.4, 2.6)
-    if (quality > 0) {
+    if (gfx >= 2) {
       this.key.castShadow = true
-      this.key.shadow.mapSize.set(1024, 1024)
+      this.key.shadow.mapSize.set(gfx >= 3 ? 2048 : 1024, gfx >= 3 ? 2048 : 1024)
       const c = this.key.shadow.camera
       c.left = -1.4; c.right = 1.4; c.top = 2; c.bottom = -0.4; c.near = 0.5; c.far = 9
       this.key.shadow.bias = -0.0005
@@ -76,7 +85,7 @@ export class RobotScene {
     this.scene.add(this.key, new THREE.HemisphereLight(0xb8c4ff, 0x15130a, 0.18))
     this.rim = new THREE.PointLight(YELLOW, 6, 6, 1.6)
     this.rim.position.set(-1.3, 1.5, -0.7)
-    this.scene.add(this.rim)
+    if (gfx >= 1) this.scene.add(this.rim)
 
     this.ring = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, emissive: YELLOW, emissiveIntensity: 0.6, roughness: 0.4 })
     this.buildRoom()
@@ -84,6 +93,9 @@ export class RobotScene {
     this.visorTexture = new THREE.CanvasTexture(this.visor.canvas)
     this.visorTexture.colorSpace = THREE.SRGBColorSpace
     this.visorTexture.flipY = false
+    this.chestTexture = new THREE.CanvasTexture(this.chestPanel.canvas)
+    this.chestTexture.colorSpace = THREE.SRGBColorSpace
+    this.chestTexture.flipY = false
   }
 
   /** The robot's room: a platform, a back wall with a working level meter, rails and a cable. */
@@ -141,6 +153,10 @@ export class RobotScene {
           mesh.castShadow = false
           mesh.material = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: this.visorTexture, emissiveIntensity: 1.25, roughness: 0.15, metalness: 0 })
         }
+        if (o.name === 'ChestDisplay' || mat?.name === 'chest') {
+          mesh.castShadow = false
+          mesh.material = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: this.chestTexture, emissiveIntensity: 1.1, roughness: 0.2, metalness: 0 })
+        }
       }
       if ((o as THREE.Bone).isBone) this.joints++
     })
@@ -160,7 +176,7 @@ export class RobotScene {
   }
 
   setSize(width: number, height: number) {
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality > 0 ? 2 : 1))
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.gfx >= 3 ? 2 : this.gfx === 2 ? 1.5 : 1))
     this.renderer.setSize(width, height, false)
     this.camera.aspect = width / Math.max(1, height)
     // a tall, narrow bay still has to show the whole robot
@@ -187,9 +203,18 @@ export class RobotScene {
   }
 
   update(dt: number, out: BotOutput, frame: Frame) {
-    if (this.mixer) {
+    const still = this.gfx === 0
+    if (this.mixer && still) {
+      // performance mode: one held pose. Blending still runs for the half second after a change so it settles.
+      this.setBase(out.base === 'Sleep' ? 'Sleep' : 'Idle')
+      const a = this.base ? this.actions.get(this.base) : undefined
+      if (a) { a.timeScale = 0; a.weight = 1 }
+      this.mixer.update(dt)
+    } else if (this.mixer) {
       this.setBase(out.base)
       if (out.oneShot) this.play(out.oneShot)
+      const baseNow = this.base ? this.actions.get(this.base) : undefined
+      if (baseNow && this.base !== 'Groove') baseNow.timeScale = 1
 
       const groove = this.actions.get('Groove')
       if (groove) {
@@ -234,8 +259,17 @@ export class RobotScene {
     this.meterLevel = want > this.meterLevel ? want : Math.max(want, this.meterLevel - dt * 14)
     for (let i = 0; i < this.meterLeds.length; i++) this.meterLeds[i].emissiveIntensity = this.meterLevel > i + 0.5 ? 1.3 : 0.03
 
-    this.visor.draw(out.face, out.look, out.energy, out.pulse, dt)
+    // a short history of the level, twenty readings a second, for the chest display and the waveform face
+    this.sinceLevel += dt
+    if (this.sinceLevel >= 0.05) {
+      this.sinceLevel = 0
+      this.levels.copyWithin(0, 1)
+      this.levels[this.levels.length - 1] = Math.max(0, Math.min(1, (peak + 48) / 48))
+    }
+    this.visor.draw({ face: out.face, look: out.look, energy: out.energy, pulse: out.pulse, progress: -1, levels: this.levels }, dt)
     this.visorTexture.needsUpdate = true
+    this.chestPanel.draw(out.chest, this.levels, (performance.now() / 4000) % 1)
+    this.chestTexture.needsUpdate = true
     this.renderer.render(this.scene, this.camera)
   }
 
@@ -258,6 +292,7 @@ export class RobotScene {
       for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) m.dispose()
     })
     this.visorTexture.dispose()
+    this.chestTexture.dispose()
     this.env.dispose()
     this.renderer.dispose()
     this.renderer.forceContextLoss()      // hand the graphics memory back now, not when the page is next tidied

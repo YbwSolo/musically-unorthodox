@@ -16,15 +16,15 @@ export function App() {
   const paused = usePaused()
   const size = useSize()
   const governor = useGovernor()
-  const botOn = !!options.bot && governor < 2
-  const quality = governor >= 1 ? 0 : options.quality
+  const botOn = !!options.bot && governor < 3
+  const gfx = engine.gfx()
   const report = useRef({ at: performance.now(), frames: 0 })
   const diag = useDiag()
   const [showDiag, setShowDiag] = useState(false)
   const tempo = useRef<HTMLSpanElement>(null)
   const inPlugin = engine.backend.kind === 'plugin'
 
-  useEffect(() => { if (!botOn) setDiag({ webgl: 'off', line: governor >= 2 ? '3D was too slow on this computer, so the robot was switched off.' : 'The robot is switched off.', fps: 0, frameMs: 0, worstMs: 0, calls: 0, triangles: 0 }) }, [botOn, governor])
+  useEffect(() => { if (!botOn) setDiag({ webgl: 'off', line: governor >= 3 ? '3D was too slow on this computer, so the robot was switched off.' : 'The robot is switched off.', fps: 0, frameMs: 0, worstMs: 0, calls: 0, triangles: 0 }) }, [botOn, governor])
   // no context menu, no text selection by dragging: this is an instrument panel, not a web page
   useEffect(() => {
     const stop = (e: Event) => e.preventDefault()
@@ -63,7 +63,7 @@ export function App() {
         </div>
         <div className="top-controls">
           <Segment label="Frames" value={options.fps} choices={[[60, '60'], [30, '30']]} onPick={(v) => engine.setOption('fps', v)} />
-          <Segment label="Graphics" value={quality} choices={[[1, 'High'], [0, 'Low']]} onPick={(v) => engine.setOption('quality', v)} />
+          <Segment label="Graphics" value={gfx} choices={[[3, 'High'], [2, 'Std'], [1, 'Low'], [0, 'Perf']]} onPick={(v) => engine.setOption('gfx', v)} />
           <Segment label="Robot" value={botOn ? 1 : 0} choices={[[1, 'On'], [0, 'Off']]} onPick={(v) => engine.setOption('bot', v)} />
           <button className="plate-button" onClick={() => engine.goClassic()} disabled={!inPlugin} title={inPlugin ? '' : 'Only inside the plugin'}>Classic interface</button>
         </div>
@@ -72,11 +72,11 @@ export function App() {
       <main className="deck">
         <section className="bay" aria-label="The robot">
           <div className="bay-frame">
-            {botOn ? <RobotStage quality={quality} /> : (
+            {botOn ? <RobotStage gfx={gfx} /> : (
               <div className="bay-view"><div className="bay-note">
                 <strong>Robot off</strong>
-                <span>{governor >= 2 ? '3D was too slow on this computer, so it was switched off to keep everything else quick.' : 'Nothing is drawn in 3D while it is off.'}</span>
-                {governor >= 2 && <button className="plate-button" onClick={() => engine.setOption('bot', 1)}>Try again</button>}
+                <span>{governor >= 3 ? '3D was too slow on this computer, so it was switched off to keep everything else quick.' : 'Nothing is drawn in 3D while it is off.'}</span>
+                {governor >= 3 && <button className="plate-button" onClick={() => engine.setOption('bot', 1)}>Try again</button>}
               </div></div>
             )}
             <i className="post post-tl" /><i className="post post-tr" /><i className="post post-bl" /><i className="post post-br" />
@@ -118,7 +118,7 @@ export function App() {
       <aside className="diag" hidden={!showDiag} data-webgl={diag.webgl} data-fps={diag.fps} data-engine-hz={diag.engineHz} data-governor={governor}>
         <h2>Diagnostics</h2>
         <dl>
-          <dt>3D</dt><dd>{diag.webgl}{diag.renderer ? `: ${diag.renderer}` : ''}{governor === 1 ? ' (stepped down to low graphics: it was too slow)' : governor >= 2 ? ' (switched off: it was too slow)' : ''}</dd>
+          <dt>3D</dt><dd>{diag.webgl}{diag.renderer ? `: ${diag.renderer}` : ''}; graphics: {['performance', 'low', 'standard', 'high'][gfx]}{governor === 1 ? ' (stepped down: it was too slow)' : governor === 2 ? ' (stepped down to performance mode: it was too slow)' : governor >= 3 ? ' (switched off: it was too slow)' : ''}</dd>
           <dt>Drawing</dt><dd>{diag.fps} frames a second (aiming for {diag.target}), {diag.frameMs} ms a frame, slowest {diag.worstMs} ms</dd>
           <dt>Scene</dt><dd>{diag.triangles} triangles in {diag.calls} draw calls; {diag.joints} joints, {diag.clips} clips</dd>
           <dt>Engine</dt><dd>{diag.engineHz} messages a second from the audio engine ({engine.backend.kind})</dd>

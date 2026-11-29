@@ -50,7 +50,7 @@ export function createMockBackend(mode: string): Backend {
     return { on: values.get('eqEnabled')! > 0.5, fs: 48000, bands: bs, curve: Array.from({ length: N }, (_, i) => bs.reduce((s, b) => s + (b.on ? peakDb(b, hzAt(i), 48000) : 0), 0)) }
   }
 
-  const hello: Hello = { proto: 1, version: 'mock', build: 0, preview: true, platform: 'browser', eqBands: 8, curvePoints: N, curveHz: [20, 20000], size: 1, options: { fps: 60, quality: 1, bot: 1 } }
+  const hello: Hello = { proto: 1, version: 'mock', build: 0, preview: true, platform: 'browser', eqBands: 8, curvePoints: N, curveHz: [20, 20000], size: 1, options: { fps: 60, quality: 1, bot: 1, gfx: 2 } }
   const state: SlowState = { role: 'vocal', roleName: 'Lead vocal', master: false, bypass: false, preset: 'Rap vocal - punchy', sound: '', finish: 0, mastering: 0, listening: false, tutorReady: true, tutorBusy: false, tutorAnswers: 0, lessonsDone: 12, update: { phase: mode === 'update' ? 3 : 0, build: 9, version: '2.0.9', message: '', notes: 'What is new in this build\n\nA simulated update.', percent: 0 }, track: 'Lead vocal 1', instances: 6 }
 
   // the browser check uses this to send what only the plugin would send (the window being hidden)

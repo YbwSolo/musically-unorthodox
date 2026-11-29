@@ -17,7 +17,8 @@ export interface ParamMeta {
   choices?: string[]
 }
 
-export interface Options { fps: number; quality: number; bot: number }
+/** gfx: 3 high, 2 standard, 1 low, 0 performance (almost still). bot: the robot on or off. */
+export interface Options { fps: number; quality: number; bot: number; gfx: number }
 
 export interface Hello {
   proto: number

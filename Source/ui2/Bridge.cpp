@@ -21,7 +21,7 @@ bool isNumber (const juce::var& v) { return v.isInt() || v.isInt64() || v.isDoub
 
 const juce::StringArray& optionKeys()
 {
-    static const juce::StringArray k { "fps", "quality", "bot" };
+    static const juce::StringArray k { "fps", "quality", "bot", "gfx" };
     return k;
 }
 }
@@ -186,6 +186,7 @@ bool Bridge::handle (const juce::var& message)
         int value = 0;
         if (key == "fps") value = (int) message["value"] == 30 ? 30 : 60;
         else if (key == "quality") value = juce::jlimit (0, 1, (int) message["value"]);
+        else if (key == "gfx") value = juce::jlimit (0, 3, (int) message["value"]);       // performance, low, standard, high
         else value = (int) message["value"] != 0 ? 1 : 0;
         proc.getSettings().set ("ui2." + key, value);
         return true;
@@ -316,7 +317,8 @@ juce::var Bridge::buildHello() const
         { "size", juce::jlimit (0, 2, (int) proc.apvts.state.getProperty ("uiSize", 1)) },
         { "options", object ({ { "fps", settings.getInt ("ui2.fps", 60) },
                                { "quality", settings.getInt ("ui2.quality", 1) },
-                               { "bot", settings.getInt ("ui2.bot", 1) } }) } });
+                               { "bot", settings.getInt ("ui2.bot", 1) },
+                               { "gfx", settings.getInt ("ui2.gfx", 2) } }) } });
 }
 
 juce::var Bridge::buildFrame() const

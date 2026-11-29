@@ -1,8 +1,21 @@
 import type { Face } from './brain'
 
-// The robot's face: two eyes drawn on a small canvas that the 3D scene uses as the light of its visor.
+// The robot's programmable face and chest display. Both are small canvases that the 3D scene uses as the light
+// of a screen on the model, so the character is never stuck with one painted-on expression: any face can be
+// drawn at any moment, and one face fades into the next.
 const W = 384, H = 152
 const YELLOW = '#FBF20D', RED = '#FF3B30'
+
+export interface VisorInput {
+  face: Face
+  look: { x: number; y: number }
+  energy: number
+  pulse: number
+  /** 0..1 while something with a known length is running (a listening pass), otherwise -1 */
+  progress: number
+  /** recent levels, oldest first, each 0..1 */
+  levels: Float32Array
+}
 
 export class Visor {
   readonly canvas: HTMLCanvasElement
@@ -10,6 +23,9 @@ export class Visor {
   private blink = 0            // 1 = fully shut
   private untilBlink = 2.5
   private clock = 0
+  private shown: Face = 'calm'
+  private previous: Face = 'calm'
+  private mix = 1              // 0 = still the previous face, 1 = fully the shown one
 
   constructor() {
     this.canvas = document.createElement('canvas')
@@ -17,41 +33,74 @@ export class Visor {
     this.ctx = this.canvas.getContext('2d')!
   }
 
-  draw(face: Face, look: { x: number; y: number }, energy: number, pulse: number, dt: number) {
+  draw(input: VisorInput, dt: number) {
     const g = this.ctx
     this.clock += dt
     this.untilBlink -= dt
-    if (this.untilBlink <= 0) { this.blink = 1; this.untilBlink = 2.2 + 3.5 * Math.abs(Math.sin(this.clock * 12.9898) * 43758.5453 % 1) }
+    if (this.untilBlink <= 0) { this.blink = 1; this.untilBlink = 2.2 + 3.5 * Math.abs((Math.sin(this.clock * 12.9898) * 43758.5453) % 1) }
     this.blink = Math.max(0, this.blink - dt * 7)
+    if (input.face !== this.shown) { this.previous = this.shown; this.shown = input.face; this.mix = 0 }
+    this.mix = Math.min(1, this.mix + dt / 0.18)
 
+    g.globalAlpha = 1
     g.fillStyle = '#020202'
     g.fillRect(0, 0, W, H)
-    const colour = face === 'alert' ? RED : YELLOW
+    if (this.mix < 1) { g.globalAlpha = 1 - this.mix; this.face(this.previous, input) }
+    g.globalAlpha = this.mix
+    this.face(this.shown, input)
+    g.globalAlpha = 1
+
+    if (input.progress >= 0) {
+      // a known amount of work: a bar along the bottom of the visor
+      g.shadowBlur = 0
+      g.fillStyle = 'rgba(251,242,13,0.22)'; g.fillRect(40, H - 16, W - 80, 6)
+      g.fillStyle = YELLOW; g.fillRect(40, H - 16, (W - 80) * Math.min(1, input.progress), 6)
+    }
+    g.shadowBlur = 0
+    // the fine lines of a display, so the face reads as a screen and not a sticker
+    g.fillStyle = 'rgba(0,0,0,0.28)'
+    for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1)
+  }
+
+  private face(face: Face, input: VisorInput) {
+    const g = this.ctx
+    const { look, energy, pulse } = input
+    const colour = face === 'alert' || face === 'error' ? RED : YELLOW
     g.fillStyle = colour; g.strokeStyle = colour
     g.shadowColor = colour; g.shadowBlur = 18
     g.lineCap = 'round'; g.lineJoin = 'round'
-
     const shake = face === 'alert' ? Math.sin(this.clock * 60) * 3 : 0
     const cx = [W * 0.31 + look.x * 22 + shake, W * 0.69 + look.x * 22 + shake]
     const cy = H * 0.5 + look.y * 12
-    const open = 1 - this.blink
+    const open = Math.max(0.08, 1 - this.blink)
+
+    if (face === 'wave') {
+      // no eyes: the recent level of the sound, drawn across the visor
+      const n = input.levels.length, step = (W - 60) / n
+      for (let i = 0; i < n; i++) { const h = 6 + input.levels[i] * (H - 50); g.fillRect(30 + i * step, H / 2 - h / 2, Math.max(2, step - 3), h) }
+      return
+    }
 
     for (let e = 0; e < 2; e++) {
-      const x = cx[e]
+      const x = cx[e], left = e === 0
       switch (face) {
-        case 'groove':
-        case 'happy': {
-          // smiling eyes: an arch, bouncing with the beat
-          const lift = face === 'groove' ? pulse * 7 : 4
-          const r = 30 + (face === 'groove' ? pulse * 5 : 3)
+        case 'groove': case 'happy': case 'excited': {
+          // smiling eyes: an arch, bouncing with the beat or with joy
+          const lift = face === 'groove' ? pulse * 7 : face === 'excited' ? 4 + 5 * Math.abs(Math.sin(this.clock * 9)) : 4
+          const r = 30 + (face === 'groove' ? pulse * 5 : face === 'excited' ? 6 : 3)
           g.lineWidth = 15
           g.beginPath(); g.arc(x, cy + 14 - lift, r, Math.PI * 1.12, Math.PI * 1.88); g.stroke()
           break
         }
-        case 'alert': {
+        case 'alert': case 'surprised': {
           g.lineWidth = 11
-          g.beginPath(); g.arc(x, cy, 30, 0, Math.PI * 2); g.stroke()
-          g.beginPath(); g.arc(x, cy, 8, 0, Math.PI * 2); g.fill()
+          g.beginPath(); g.arc(x, cy, face === 'surprised' ? 34 : 30, 0, Math.PI * 2); g.stroke()
+          if (face === 'alert') { g.beginPath(); g.arc(x, cy, 8, 0, Math.PI * 2); g.fill() }
+          break
+        }
+        case 'error': {
+          g.lineWidth = 12
+          g.beginPath(); g.moveTo(x - 24, cy - 24); g.lineTo(x + 24, cy + 24); g.moveTo(x + 24, cy - 24); g.lineTo(x - 24, cy + 24); g.stroke()
           break
         }
         case 'sleep': {
@@ -61,30 +110,94 @@ export class Visor {
         }
         case 'think': {
           // one eye narrowed, the other looking up and away
-          const h = e === 0 ? 20 : 54
-          roundRect(g, x - 26 + (e === 1 ? 6 : 0), cy - h / 2 - (e === 1 ? 8 : 0), 52, h * Math.max(0.1, open), 18); g.fill()
+          const h = left ? 20 : 54
+          roundRect(g, x - 26 + (left ? 0 : 6), cy - h / 2 - (left ? 0 : 8), 52, h * open, 18); g.fill()
+          break
+        }
+        case 'confused': {
+          // eyes of two different sizes, one tilted
+          if (left) { roundRect(g, x - 27, cy - 30 * open, 54, 60 * open, 22); g.fill() }
+          else { g.lineWidth = 12; g.beginPath(); g.moveTo(x - 26, cy - 4); g.lineTo(x + 26, cy + 10); g.stroke() }
+          break
+        }
+        case 'focused': {
+          const h = 26 * open
+          roundRect(g, x - 30, cy - h / 2, 60, h, 10); g.fill()
+          break
+        }
+        case 'listening': {
+          const h = 50 * open
+          roundRect(g, x - 24, cy - h / 2, 48, h, 20); g.fill()
+          // sound arriving from both sides, as strong as the sound is
+          g.lineWidth = 6
+          for (let k = 0; k < 3; k++) {
+            g.globalAlpha *= energy > k * 0.25 ? 1 : 0.25
+            const ex = left ? 34 - k * 12 : W - 34 + k * 12
+            g.beginPath(); g.arc(ex, cy, 14 + k * 9, left ? Math.PI * 0.75 : -Math.PI * 0.25, left ? Math.PI * 1.25 : Math.PI * 0.25); g.stroke()
+          }
+          break
+        }
+        case 'processing': {
+          // a ring that turns while work is being done
+          g.lineWidth = 10
+          const a = this.clock * 5 + (left ? 0 : Math.PI)
+          g.beginPath(); g.arc(x, cy, 26, a, a + Math.PI * 1.3); g.stroke()
           break
         }
         default: {
-          const h = (58 + energy * 10) * Math.max(0.08, open)
+          // the everyday face: rounded eyes with a slightly lowered lid, which reads as confident
+          const h = (58 + energy * 10) * open
           roundRect(g, x - 27, cy - h / 2, 54, h, Math.min(22, h / 2)); g.fill()
+          g.save(); g.shadowBlur = 0; g.fillStyle = '#020202'
+          g.beginPath(); g.moveTo(x - 34, cy - h / 2 - 2); g.lineTo(x + 34, cy - h / 2 - 2); g.lineTo(x + 34, cy - h / 2 + (left ? 12 : 4)); g.lineTo(x - 34, cy - h / 2 + (left ? 4 : 12)); g.closePath(); g.fill()
+          g.restore()
         }
       }
     }
     if (face === 'think') {
-      // three dots that take turns, the way a person drums their fingers
       g.shadowBlur = 8
+      const base = g.globalAlpha
       for (let i = 0; i < 3; i++) {
-        const on = Math.floor(this.clock * 3) % 3 === i
-        g.globalAlpha = on ? 1 : 0.3
-        g.beginPath(); g.arc(W / 2 - 22 + i * 22, H - 22, 5, 0, Math.PI * 2); g.fill()
+        g.globalAlpha = base * (Math.floor(this.clock * 3) % 3 === i ? 1 : 0.3)
+        g.beginPath(); g.arc(W / 2 - 22 + i * 22, H - 26, 5, 0, Math.PI * 2); g.fill()
       }
-      g.globalAlpha = 1
+      g.globalAlpha = base
+    }
+    if (face === 'confused') { g.shadowBlur = 8; g.font = '700 46px Inter, sans-serif'; g.textAlign = 'center'; g.fillText('?', W / 2, cy + 16) }
+    if (face === 'sleep') { g.shadowBlur = 8; g.font = '700 30px Inter, sans-serif'; g.textAlign = 'center'; g.fillText('z', W * 0.86, 40 + 6 * Math.sin(this.clock * 2)) }
+  }
+}
+
+export type ChestMode = 'wave' | 'progress' | 'ok' | 'warn' | 'off'
+
+/** The display on the robot's chest: the real level of the sound as it goes by, a progress bar, or a status mark. */
+export class ChestDisplay {
+  readonly canvas: HTMLCanvasElement
+  private ctx: CanvasRenderingContext2D
+  constructor() {
+    this.canvas = document.createElement('canvas')
+    this.canvas.width = 256; this.canvas.height = 112
+    this.ctx = this.canvas.getContext('2d')!
+  }
+  draw(mode: ChestMode, levels: Float32Array, progress: number) {
+    const g = this.ctx, w = 256, h = 112
+    g.fillStyle = '#030303'; g.fillRect(0, 0, w, h)
+    if (mode === 'off') return
+    const colour = mode === 'warn' ? RED : YELLOW
+    g.fillStyle = colour; g.strokeStyle = colour; g.shadowColor = colour; g.shadowBlur = 10; g.lineWidth = 10; g.lineCap = 'round'
+    if (mode === 'wave') {
+      const n = levels.length, step = (w - 24) / n
+      for (let i = 0; i < n; i++) { const bar = 4 + levels[i] * (h - 24); g.fillRect(12 + i * step, h / 2 - bar / 2, Math.max(2, step - 2), bar) }
+    } else if (mode === 'progress') {
+      g.globalAlpha = 0.25; g.fillRect(20, h / 2 - 8, w - 40, 16); g.globalAlpha = 1
+      g.fillRect(20, h / 2 - 8, (w - 40) * Math.max(0.02, Math.min(1, progress)), 16)
+    } else if (mode === 'ok') {
+      g.beginPath(); g.moveTo(w / 2 - 34, h / 2); g.lineTo(w / 2 - 8, h / 2 + 24); g.lineTo(w / 2 + 36, h / 2 - 24); g.stroke()
+    } else {
+      g.beginPath(); g.moveTo(w / 2, h / 2 - 30); g.lineTo(w / 2, h / 2 + 6); g.stroke()
+      g.beginPath(); g.arc(w / 2, h / 2 + 30, 6, 0, Math.PI * 2); g.fill()
     }
     g.shadowBlur = 0
-    // the fine lines of a display, so the face reads as a screen and not a sticker
-    g.fillStyle = 'rgba(0,0,0,0.28)'
-    for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1)
   }
 }
 

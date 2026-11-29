@@ -23,11 +23,13 @@ class Engine {
   closing = false              // the plugin window is going: say nothing more
   openedMs = 0                 // how long the plugin window took to become usable, as the plugin measured it
   lastError = ''
-  options: Options = { fps: 60, quality: 1, bot: 1 }
+  options: Options = { fps: 60, quality: 1, bot: 1, gfx: 2 }
   size = 1                    // window size: 0 compact, 1 standard, 2 large
-  /** The page protecting the computer from itself: 0 as chosen, 1 forced to low graphics, 2 robot switched off.
-      Set when 3D cannot keep up; never saved; cleared when the person chooses again. */
+  /** The page protecting the computer from itself: 0 as chosen, 1 held to low graphics, 2 held to performance mode,
+      3 robot switched off. Set when 3D cannot keep up; never saved; cleared when the person chooses again. */
   governor = 0
+  /** the graphics mode in force: what was chosen, unless the safeguard has stepped it down */
+  gfx() { return this.governor === 0 ? this.options.gfx : this.governor === 1 ? Math.min(this.options.gfx, 1) : 0 }
   meta = new Map<string, ParamMeta>()
   values = new Map<string, ParamValue>()
   /** the parameter the person touched last, and when: the robot looks at what you are doing */
@@ -43,7 +45,7 @@ class Engine {
     const b = this.backend
     b.on('mu:hello', (h) => {
       this.hello = h
-      this.options = { ...h.options }
+      this.options = { ...h.options, gfx: h.options.gfx ?? 2 }
       this.size = h.size
       this.notify('hello'); this.notify('options')
       if (this.wanted.size) b.call({ op: 'subscribe', ids: [...this.wanted] })
@@ -126,7 +128,12 @@ class Engine {
   /** One complete change: press, set, release. */
   tap(id: string, v: number) { this.begin(id); this.setReal(id, v); this.end(id) }
 
-  escalate() { if (this.governor < 2) { this.governor++; this.notify('options') } }
+  escalate() {
+    if (this.governor >= 3) return
+    const now = this.gfx()
+    this.governor = now > 1 ? 1 : now === 1 ? 2 : 3
+    this.notify('options')
+  }
   setOption(key: keyof Options, value: number) {
     if (key !== 'fps') this.governor = 0
     this.options = { ...this.options, [key]: value }

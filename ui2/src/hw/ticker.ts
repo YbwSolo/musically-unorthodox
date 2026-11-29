@@ -11,7 +11,9 @@ export function useTicker(fn: (dt: number, now: number) => void, fps = 30) {
       raf = 0
       if (stopped || document.hidden || engine.paused) return
       raf = requestAnimationFrame(loop)
-      if (now - lastRun < 1000 / fps - 2) return
+      // performance mode: everything on the panel refreshes at half its usual rate
+      const rate = engine.gfx() === 0 ? Math.max(4, fps / 2) : fps
+      if (now - lastRun < 1000 / rate - 2) return
       lastRun = now
       const dt = Math.min(0.1, (now - last) / 1000)
       last = now

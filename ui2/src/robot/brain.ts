@@ -6,7 +6,8 @@ import type { Frame, SlowState } from '../bridge/protocol'
 
 export type BaseClip = 'Idle' | 'IdleLook' | 'Groove' | 'Think' | 'Sleep'
 export type OneShot = 'Wave' | 'Flinch' | 'Cheer' | 'IdleStretch'
-export type Face = 'calm' | 'groove' | 'alert' | 'think' | 'sleep' | 'happy'
+export type Face = 'calm' | 'groove' | 'alert' | 'think' | 'sleep' | 'happy' | 'excited' | 'focused' | 'listening' | 'confused' | 'surprised' | 'error' | 'processing' | 'wave'
+export type Chest = 'wave' | 'progress' | 'ok' | 'warn' | 'off'
 
 export interface BotInput {
   frame: Frame
@@ -17,6 +18,10 @@ export interface BotInput {
   pointer: { x: number; y: number } | null
   pointerAge: number            // seconds since the pointer last moved
   clicked: boolean              // the robot was clicked since the last step
+  /** a control is being moved right now: the robot watches what you are doing */
+  touching?: boolean
+  /** something went wrong that the person should know about (an update that failed) */
+  problem?: boolean
 }
 
 export interface BotOutput {
@@ -29,6 +34,7 @@ export interface BotOutput {
   pulse: number                 // 0..1, peaks on each beat while the song plays
   beatLocked: boolean           // the groove is tied to the song's beat position (false: free-running at the tempo)
   squeeze: number               // 0..1, how hard the compressor and limiter are working
+  chest: Chest                  // what the chest display shows
   line: string                  // what it is doing, in words, for the status strip
 }
 
@@ -127,7 +133,21 @@ export function stepBot(m: BotMemory, input: BotInput, dt: number): BotOutput {
   m.lookX = approach(m.lookX, lx, dt, 0.18)
   m.lookY = approach(m.lookY, ly, dt, 0.18)
 
-  const face: Face = bypassed ? 'sleep' : m.alertFor > 0 ? 'alert' : m.happyFor > 0 ? 'happy' : thinking ? 'think' : playing ? 'groove' : 'calm'
+  // The face says what is really going on, most urgent first. Nothing here is random.
+  const working = !!state && ((state.finish > 0 && state.finish < FINISH_DONE) || (state.mastering > 0 && state.mastering < MASTER_DONE))
+  let face: Face = 'calm'
+  if (bypassed) face = 'sleep'
+  else if (input.problem) face = 'error'
+  else if (m.alertFor > 0) face = 'alert'
+  else if (m.happyFor > 1.4) face = 'excited'
+  else if (m.happyFor > 0) face = 'happy'
+  else if (state?.listening) face = 'listening'
+  else if (working) face = 'processing'
+  else if (state?.tutorBusy) face = 'think'
+  else if (input.touching) face = 'focused'
+  else if (playing) face = 'groove'
+  else if (!live) face = 'confused'
+  const chest: Chest = bypassed ? 'off' : m.alertFor > 0 || input.problem ? 'warn' : m.happyFor > 0 ? 'ok' : working || state?.listening ? 'progress' : 'wave'
 
   const beatLocked = playing && frame.beats !== null
   const beatPhase = beatLocked ? ((frame.beats! % 1) + 1) % 1 : 0
@@ -145,7 +165,7 @@ export function stepBot(m: BotMemory, input: BotInput, dt: number): BotOutput {
   else if (live && frame.sound) line = 'Hearing sound, but the song is stopped.'
   else if (!live) line = 'Waiting for the audio engine.'
 
-  return { base, oneShot, face, look: { x: m.lookX, y: m.lookY }, energy: m.energy, pulse, beatLocked, squeeze, line }
+  return { base, oneShot, face, look: { x: m.lookX, y: m.lookY }, energy: m.energy, pulse, beatLocked, squeeze, chest, line }
 }
 
 /** Where in the two-beat groove the song is, as a time in seconds within a clip that lasts `clipSeconds`. */

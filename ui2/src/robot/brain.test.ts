@@ -48,6 +48,21 @@ describe('the robot follows the engine', () => {
     const out = stepBot(newMemory(), input({ state: { ...state, bypass: true }, frame: { ...playing, clip: true }, clicked: true }), 1 / 30)
     expect(out.base).toBe('Sleep'); expect(out.face).toBe('sleep'); expect(out.oneShot).toBeNull()
   })
+  it('wears the face of what is really happening', () => {
+    expect(stepBot(newMemory(), input({ state: { ...state, listening: true } }), 1 / 30).face).toBe('listening')
+    expect(stepBot(newMemory(), input({ state: { ...state, mastering: 2 } }), 1 / 30).face).toBe('processing')
+    expect(stepBot(newMemory(), input({ state: { ...state, tutorBusy: true } }), 1 / 30).face).toBe('think')
+    expect(stepBot(newMemory(), input({ touching: true }), 1 / 30).face).toBe('focused')
+    expect(stepBot(newMemory(), input({ problem: true }), 1 / 30).face).toBe('error')
+    expect(stepBot(newMemory(), input({ frameAge: 5 }), 1 / 30).face).toBe('confused')
+    expect(stepBot(newMemory(), input(), 1 / 30).face).toBe('calm')
+  })
+  it('shows the sound on its chest, a warning when it clips and nothing when bypassed', () => {
+    expect(stepBot(newMemory(), input({ frame: playing }), 1 / 30).chest).toBe('wave')
+    expect(stepBot(newMemory(), input({ frame: { ...playing, clip: true } }), 1 / 30).chest).toBe('warn')
+    expect(stepBot(newMemory(), input({ state: { ...state, bypass: true } }), 1 / 30).chest).toBe('off')
+    expect(stepBot(newMemory(), input({ state: { ...state, listening: true } }), 1 / 30).chest).toBe('progress')
+  })
   it('waves when clicked', () => { expect(stepBot(newMemory(), input({ clicked: true }), 1 / 30).oneShot).toBe('Wave') })
   it('turns towards a moving pointer and back to the front when it rests', () => {
     const m = newMemory()
