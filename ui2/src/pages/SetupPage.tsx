@@ -42,7 +42,7 @@ export function SetupPage() {
           <p className="module-about">
             {eng === 0 ? 'Waiting for the plugin.' : eng >= newest
               ? `This track runs engine ${eng}, the newest. A song saved with an older build keeps the engine it was made with, so it sounds as it did.`
-              : `This track was saved with engine ${eng} and still runs it, so it sounds exactly as it did. Engine ${newest} has truer EQ shapes near the top of the range and cleaner saturation; switching changes the sound slightly, and can be switched back.`}
+              : `This track was saved with engine ${eng} and still runs it, so it sounds exactly as it did. ${eng < 2 ? 'Engine 2 gave the EQ truer shapes near the top of the range and cleaner saturation. ' : ''}Engine 3 fixed the gate lifting sound that sits just under its threshold. Switching changes the sound slightly, and can be switched back.`}
           </p>
           <div className="setup-row">
             <Segment label="This track" value={eng} choices={Array.from({ length: Math.max(1, newest) }, (_, i) => [i + 1, i + 1 === newest ? `Engine ${i + 1} (newest)` : `Engine ${i + 1}`] as [number, string])} onPick={(v) => engine.setEngine(v)} />

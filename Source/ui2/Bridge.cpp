@@ -38,6 +38,8 @@ Bridge::Bridge (MUProcessor& p, Emit e) : proc (p), emit (std::move (e))
 Bridge::~Bridge()
 {
     endAllGestures();
+    // a lesson's sound belongs to the window it was started from: when the window goes, so does the sound, and its memory
+    if (proc.getBooth().isArmed()) { proc.getBooth().play (false); proc.getBooth().release(); }
     auto& list = all();
     list.erase (std::remove (list.begin(), list.end(), this), list.end());
     if (lead() == this) lead() = list.empty() ? nullptr : list.back();
@@ -130,6 +132,8 @@ bool Bridge::handle (const juce::var& message)
         // a page that has just loaded (or reloaded): nothing it was holding is held any more
         endAllGestures();
         greeted = true;
+        view = "overview"; dynPrimed = false;        // a page that has just loaded is showing its first page
+        if (proc.getBooth().isPlaying()) proc.getBooth().play (false);
         lastEqHash = 0;
         lastState.clear();
         if (emit) emit (ev::hello, buildHello());
@@ -359,7 +363,7 @@ void Bridge::setPaused (bool shouldPause)
 {
     if (shouldPause == paused) return;
     paused = shouldPause;
-    if (paused) endAllGestures();
+    if (paused) { endAllGestures(); if (proc.getBooth().isPlaying()) proc.getBooth().play (false); }
     else { lastEqHash = 0; lastState.clear(); for (auto& a : attachments) dirty.insert (a.first); }
 }
 
@@ -384,12 +388,15 @@ void Bridge::tick (double dt)
     sinceFrame += dt;
     if (sinceFrame >= 1.0 / (double) frameHz) { sinceFrame = std::fmod (sinceFrame, 1.0 / (double) frameHz); ++sentFrames; emit (ev::frame, buildFrame()); }
 
+    // The spectrum is drawn large on two pages. On the others only the little screen on MU-01's console shows it:
+    // a few times a second is plenty there, and with the robot off it is not sent at all.
     const bool showsEq = view == "overview" || view == "eq";
+    const double specEvery = showsEq ? 1.0 / 15.0 : (proc.getSettings().getInt ("ui2.bot", 1) != 0 ? 1.0 / 5.0 : 1.0e9);
     sinceSpec += dt;
-    if (showsEq && sinceSpec >= 1.0 / 15.0) { sinceSpec = 0.0; emit (ev::spec, buildSpec()); }
+    if (sinceSpec >= specEvery) { sinceSpec = 0.0; emit (ev::spec, buildSpec()); }
 
     sinceEq += dt;
-    if (showsEq && sinceEq >= 1.0 / 30.0)
+    if (sinceEq >= (showsEq ? 1.0 / 30.0 : 1.0 / 6.0))
     {
         sinceEq = 0.0;
         juce::uint64 hash = 0;

@@ -92,6 +92,22 @@ describe('the robot follows the engine', () => {
   })
 })
 
+describe('the robot shows what the conversation and the lessons are really doing', () => {
+  it('stays at the console while a change of his is being heard, and says so', () => {
+    const out = run(newMemory(), input({ frame: playing, offer: true }), 1)
+    expect(out.base).toBe('Work'); expect(out.line).toContain('Keep it, or put it back')
+    expect(run(newMemory(), input({ frame: playing }), 1).base).toBe('Groove')        // and not otherwise
+  })
+  it('says when the practice booth, not the track, is what is being heard', () => {
+    expect(run(newMemory(), input({ booth: true }), 0.5).line).toContain('practice booth')
+    expect(run(newMemory(), input(), 0.5).line).toBe('Standing by.')
+  })
+  it('thinks while the plugin listens to the track', () => {
+    const out = run(newMemory(), input({ frame: playing, state: { ...state, listening: true } }), 1)
+    expect(out.base).toBe('Think'); expect(out.line).toBe('Listening to this track.')
+  })
+})
+
 describe('groove timing', () => {
   it('maps the beat position onto the two-beat clip', () => {
     expect(grooveTime(0, 2)).toBe(0); expect(grooveTime(1, 2)).toBe(1); expect(grooveTime(2, 2)).toBe(0)

@@ -70,7 +70,7 @@ struct CheckItem
 //        -> doubler + harmony + shift (side by side, all hearing the clean voice) -> phone -> lo-fi -> motion -> chop
 //        -> delay -> reverb -> stereo -> output -> [tracks: peak guard] [master: auto trim -> maximizer] -> metering
 /** 1 = every build up to 2.0. 2 = bells and shelves that keep their shape to the top of the range; 8x oversampled saturation. */
-static constexpr int kEngineNewest = 2;
+static constexpr int kEngineNewest = 3;
 
 class MUProcessor : public juce::AudioProcessor,
                     public SessionClient,

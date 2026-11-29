@@ -99,7 +99,7 @@ button { font: inherit; color: inherit; }
 .page-foot { margin: 0; font-size: 1.02rem; color: #8d8d86; }
 /* talking to MU-01: a line under his window that opens into the whole conversation */
 .talk { display: grid; gap: 0.55rem; min-width: 0; min-height: 0; }
-.talk-log { height: 23rem; overflow-y: auto; padding: 0.8rem; border-radius: 0.5rem; background: var(--lcd-bg); box-shadow: inset 0 0.25rem 0.6rem rgba(0,0,0,0.95), 0 0.1rem 0 rgba(255,255,255,0.08);
+.talk-log { height: 21rem; overflow-y: auto; padding: 0.8rem; border-radius: 0.5rem; background: var(--lcd-bg); box-shadow: inset 0 0.25rem 0.6rem rgba(0,0,0,0.95), 0 0.1rem 0 rgba(255,255,255,0.08);
   display: flex; flex-direction: column; gap: 0.7rem; -webkit-user-select: text; user-select: text; scrollbar-width: thin; scrollbar-color: #3a3a2a transparent; }
 .turn { max-width: 94%; font-size: 1.08rem; line-height: 1.4; }
 .turn p { margin: 0; }
@@ -117,7 +117,8 @@ button { font: inherit; color: inherit; }
 .chip { border: 0.1rem solid rgba(251,242,13,0.45); border-radius: 2rem; padding: 0.3rem 0.8rem; background: transparent; color: var(--yellow); font-size: 1rem; cursor: pointer; }
 .chip:hover { background: rgba(251,242,13,0.12); }
 .talk-last { display: block; width: 100%; padding: 0.55rem 0.9rem; font-size: 1.02rem; font-weight: 400; text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.talk-foot { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.92rem; color: #77776f; }
+.talk-foot { display: flex; justify-content: space-between; gap: 1rem; font-size: 0.88rem; line-height: 1.25; color: #77776f; }
+.talk-foot .link-button { white-space: nowrap; }
 .talk-toggle { width: 3.2rem; padding: 0 !important; }
 .ask-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 0.5rem; }
 .ask-input { min-width: 0; height: 3.2rem; padding: 0 0.9rem; border: 0.1rem solid #000; border-radius: 0.4rem; background: var(--lcd-bg); color: var(--yellow); font: inherit; font-size: 1.15rem; box-shadow: inset 0 0.2rem 0.5rem rgba(0,0,0,0.9), 0 0.1rem 0 rgba(255,255,255,0.08); }

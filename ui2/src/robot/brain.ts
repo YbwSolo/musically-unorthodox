@@ -22,6 +22,10 @@ export interface BotInput {
   touching?: boolean
   /** something went wrong that the person should know about (an update that failed) */
   problem?: boolean
+  /** a change MU-01 made is being heard and has not been kept or put back yet */
+  offer?: boolean
+  /** a lesson's practice booth is playing: what is heard is the booth, not the track */
+  booth?: boolean
 }
 
 export interface BotOutput {
@@ -83,7 +87,7 @@ export function stepBot(m: BotMemory, input: BotInput, dt: number): BotOutput {
   // settings, or the person is moving a control right now. Neither is ever shown for its own sake.
   const assisting = !!state && ((state.finish > 0 && state.finish < FINISH_DONE) || (state.mastering > 0 && state.mastering < MASTER_DONE))
   const thinking = !!state && (state.listening || state.tutorBusy)
-  const atConsole = assisting || !!input.touching
+  const atConsole = assisting || !!input.touching || !!input.offer
 
   // how loud: momentary loudness from -50 (nothing) to -8 (very loud), quick to rise and slower to fall
   const target = live && frame.sound ? clamp01((frame.mo + 50) / 42) : 0
@@ -164,10 +168,12 @@ export function stepBot(m: BotMemory, input: BotInput, dt: number): BotOutput {
   let line = 'Standing by.'
   if (bypassed) line = 'Bypassed. Nothing is being processed.'
   else if (m.alertFor > 0) line = 'That clipped. Turn the output down a little.'
-  else if (state?.listening) line = 'Listening to this track for the EQ.'
+  else if (state?.listening) line = 'Listening to this track.'
   else if (state && state.finish > 0 && state.finish < FINISH_DONE) line = 'Working on this track.'
   else if (state && state.mastering > 0 && state.mastering < MASTER_DONE) line = 'Working on the master.'
   else if (state?.tutorBusy) line = 'Thinking about your question.'
+  else if (input.offer) line = 'You are hearing my change. Keep it, or put it back.'
+  else if (input.booth) line = 'In the practice booth. Nothing here touches your mix.'
   else if (input.touching) line = 'Following your changes on the console.'
   else if (playing) line = frame.bpmKnown ? `Playing at ${Math.round(frame.bpm)} BPM.` : 'Playing.'
   else if (live && frame.sound) line = 'Hearing sound, but the song is stopped.'

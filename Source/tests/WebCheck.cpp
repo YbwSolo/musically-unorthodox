@@ -6,6 +6,9 @@
 // Both print PASS/FAIL lines; "web" also writes webcheck.json with what was measured.
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
+#if ! JUCE_WINDOWS
+ #include <sys/resource.h>
+#endif
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "SyntheticStems.h"
@@ -268,8 +271,8 @@ static int bridgeChecks()
             const auto d = last (mu2::ev::dyn);
             int mostPoints = 0;
             for (auto& e : events) if (e.first == mu2::ev::dyn) mostPoints = juce::jmax (mostPoints, e.second["lv"].size());
-            check (viewed && dyns >= 28 && specsOnDyn == 0 && mostPoints >= 100 && d.hasProperty ("comp") && d.hasProperty ("gate") && ! bridge.handle (call ({ { "op", "view" }, { "page", "the moon" } })),
-                   "The Dynamics page is sent the compressor's scope thirty times a second, and the spectrum it does not draw is not sent", juce::String (dyns) + " scope messages, " + juce::String (specsOnDyn) + " spectra; the first carried " + juce::String (mostPoints) + " points to fill the scope");
+            check (viewed && dyns >= 28 && specsOnDyn <= 6 && mostPoints >= 100 && d.hasProperty ("comp") && d.hasProperty ("gate") && ! bridge.handle (call ({ { "op", "view" }, { "page", "the moon" } })),
+                   "The Dynamics page is sent the compressor's scope thirty times a second, and the spectrum only as often as the console's little screen needs", juce::String (dyns) + " scope messages, " + juce::String (specsOnDyn) + " spectra; the first carried " + juce::String (mostPoints) + " points to fill the scope");
             bridge.handle (call ({ { "op", "view" }, { "page", "overview" } }));
 
             // presets: listed from the plugin, loaded as one step of undo, saved to a file of your own
@@ -350,6 +353,46 @@ static int bridgeChecks()
             proc->setEngineVersion (engineWas);
             check (legacy && newest && bridge.buildState()["tutor"].hasProperty ("setup") && ! bridge.handle (call ({ { "op", "tutor" }, { "action", "explode" } })),
                    "The sound engine of a song can be switched from the page and back; anything above the newest is the newest");
+        }
+
+        // ---- measured, not judged: what each page costs to feed, and what an instance costs in memory
+        {
+            juce::StringArray rows;
+            for (auto* name : { "overview", "dynamics", "fx", "presets", "learn" })
+            {
+                bridge.handle (call ({ { "op", "view" }, { "page", name } }));
+                run (0.3);
+                for (int i = 0; i < 10; ++i) bridge.tick (1.0 / 30.0);
+                events.clear();
+                for (int i = 0; i < 90; ++i) { if (i % 3 == 0) run ((double) kBlock / kFs); bridge.tick (1.0 / 30.0); }
+                juce::int64 bytes = 0;
+                for (auto& e : events) bytes += juce::JSON::toString (e.second, true).length() + 24;
+                rows.add (juce::String (name) + ": " + juce::String ((int) events.size() / 3) + " messages and " + juce::String ((double) bytes / 3000.0, 1) + " kB a second");
+            }
+            bridge.handle (call ({ { "op", "view" }, { "page", "overview" } }));
+            note ("What each page is sent, per second (robot on)", rows.joinIntoString ("; "));
+
+           #if ! JUCE_WINDOWS
+            auto peakMb = []
+            {
+                struct rusage u {}; getrusage (RUSAGE_SELF, &u);
+               #if JUCE_MAC
+                return (double) u.ru_maxrss / (1024.0 * 1024.0);
+               #else
+                return (double) u.ru_maxrss / 1024.0;
+               #endif
+            };
+            const double before = peakMb();
+            std::vector<std::unique_ptr<MUProcessor>> more;
+            Head quiet;
+            for (int i = 0; i < 8; ++i) more.push_back (makeProcessor (quiet, Role::Vocal));
+            const double eight = peakMb();
+            more[0]->getBooth().arm(); more[0]->getBooth().loadExample ("drums");
+            const double booth = peakMb();
+            note ("Memory", "eight more instances (no window open) raised this program's peak memory by " + juce::String (eight - before, 1) + " MB, about " + juce::String ((eight - before) / 8.0, 1)
+                                + " MB each; opening one practice booth added " + juce::String (booth - eight, 1) + " MB, given back when the lesson closes");
+            more.clear();
+           #endif
         }
 
         // ---- the size switch

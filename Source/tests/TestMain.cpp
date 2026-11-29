@@ -3147,6 +3147,34 @@ int main()
         }
     }
 
+    // ---- engine 3: a closed gate only ever turns down
+    {
+        const double rate = 48000.0;
+        auto through = [rate] (int design, float levelDb)
+        {
+            Gate gate; gate.prepare (rate, 512, 2);
+            GateSettings gs; gs.enabled = true; gs.thresholdDb = -50.0f; gs.rangeDb = 20.0f; gs.design = design;
+            gate.setSettings (gs);
+            const int n = (int) (rate * 2.0);
+            juce::AudioBuffer<float> b (2, n);
+            const float amp = juce::Decibels::decibelsToGain (levelDb);
+            for (int i = 0; i < n; ++i) { const float v = amp * (float) std::sin (juce::MathConstants<double>::twoPi * 300.0 * i / rate); b.setSample (0, i, v); b.setSample (1, i, v); }
+            for (int start = 0; start < n; start += 512) { juce::AudioBuffer<float> v (b.getArrayOfWritePointers(), 2, start, juce::jmin (512, n - start)); gate.process (v); }
+            return juce::Decibels::gainToDecibels (b.getRMSLevel (0, n / 2, n / 2) * std::sqrt (2.0f)) - levelDb;
+        };
+        float worstNew = -100.0f, worstOld = -100.0f;
+        juce::String curve;
+        for (const float level : { -70.0f, -60.0f, -56.0f, -54.0f, -53.0f, -52.0f, -51.0f, -50.5f })
+        {
+            const float now = through (2, level), was = through (1, level);
+            worstNew = juce::jmax (worstNew, now); worstOld = juce::jmax (worstOld, was);
+            if (level > -54.5f) curve << juce::String (level, 1) << " dB: " << (was >= 0.0f ? "+" : "") << juce::String (was, 1) << " then, " << juce::String (now, 1) << " now; ";
+        }
+        const float deepNew = through (2, -70.0f), deepOld = through (1, -70.0f), openNew = through (2, -40.0f), openOld = through (1, -40.0f);
+        check (worstNew < 0.1f && worstOld > 6.0f && near (deepNew, deepOld, 0.05f) && near (deepNew, -20.0f, 0.3f) && near (openNew, 0.0f, 0.05f) && near (openOld, 0.0f, 0.05f),
+               "Engine 3: a closed gate never turns sound up (it used to lift what sat just under the threshold), and is otherwise unchanged", curve);
+    }
+
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL TESTS PASSED" : "TESTS FAILED", failures, failures == 1 ? "" : "s");
     return failures == 0 ? 0 : 1;
 }

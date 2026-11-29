@@ -114,7 +114,7 @@ export function createMockBackend(mode: string): Backend {
   }
 
   const hello: Hello = { proto: 1, version: 'mock', build: 0, preview: true, platform: 'browser', eqBands: 8, curvePoints: N, curveHz: [20, 20000], size: 1, options: { fps: 60, quality: 1, bot: 1, gfx: 2 } }
-  const state: SlowState = { role: 'vocal', roleName: 'Lead vocal', master: false, bypass: false, preset: 'Rap vocal - punchy', sound: '', finish: 0, mastering: 0, listening: false, tutorReady: false, tutorBusy: false, tutorAnswers: 0, lessonsDone: 12, update: { phase: mode === 'update' ? 3 : 0, build: 9, version: '2.0.9', message: '', notes: 'What is new in this build\n\nA simulated update.', percent: 0 }, track: 'Lead vocal 1', instances: 6, engine: 2, engineNewest: 2, edited: false, canUndo: false, canRedo: false,
+  const state: SlowState = { role: 'vocal', roleName: 'Lead vocal', master: false, bypass: false, preset: 'Rap vocal - punchy', sound: '', finish: 0, mastering: 0, listening: false, tutorReady: false, tutorBusy: false, tutorAnswers: 0, lessonsDone: 12, update: { phase: mode === 'update' ? 3 : 0, build: 9, version: '2.0.9', message: '', notes: 'What is new in this build\n\nA simulated update.', percent: 0 }, track: 'Lead vocal 1', instances: 6, engine: 3, engineNewest: 3, edited: false, canUndo: false, canRedo: false,
     tutor: { setup: 1, model: '', progress: 0, message: '', offer: 'Llama 3.2 3B', offerMb: 2019, builtIn: false } }
   const sync = () => { state.canUndo = kept.length > 0; state.canRedo = undone.length > 0; send('mu:state', state) }
 
@@ -307,7 +307,7 @@ export function createMockBackend(mode: string): Backend {
         send('mu:practice', { ...practice(c.action !== 'play' && c.action !== 'close' && !(c.action === 'set' && c.picture === false)), ref: c.ref })
         break
       }
-      case 'engine': state.engine = Math.min(2, Math.max(1, c.value)); send('mu:state', state); break
+      case 'engine': state.engine = Math.min(3, Math.max(1, c.value)); send('mu:state', state); break
       case 'tutor': if (c.action === 'install') { state.tutor = { ...state.tutor!, setup: 3, model: 'Llama 3.2 3B', builtIn: true }; send('mu:state', state) } else if (c.action === 'remove') { state.tutor = { ...state.tutor!, setup: 1, model: '' }; send('mu:state', state) } break
       case 'update': if (c.action === 'install') { state.update = { ...state.update, phase: 6, message: 'Version 2.0.9 is installed. Quit and reopen your music software to start using it.' }; send('mu:state', state) } break
       case 'interface': send('mu:error', { op: 'interface', why: 'the classic interface only exists inside the plugin' }); break

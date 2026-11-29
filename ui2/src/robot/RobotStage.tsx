@@ -103,6 +103,7 @@ export function RobotStage({ gfx }: { gfx: number }) {
         frame: engine.frame, state: engine.state, frameAge: (now - engine.frameAt) / 1000,
         pointer, pointerAge: (now - pointerAt) / 1000, clicked,
         touching: now - engine.touched.at < 1200, problem: engine.state?.update.phase === 7,
+        offer: !!engine.talk?.offer, booth: !!engine.practice?.playing,
       }, dt)
       clicked = false
       if (ready) scene.update(dt, out, engine.frame, readDesk())

@@ -12,6 +12,10 @@ struct GateSettings
     float attackMs = 1.5f;
     float releaseMs = 120.0f;
     float holdMs = 40.0f;
+    // 1 = every build up to engine 2. While closed, sound within 4 dB under the threshold was turned UP (by up to
+    // 12 dB) instead of left alone: breaths and room noise that hovered just under the threshold surged.
+    // 2 = engine 3: a closed gate only ever turns down.
+    int design = 1;
 };
 
 // Downward expander / gate with hysteresis and hold. Soft 4:1 slope below threshold so breaths fade

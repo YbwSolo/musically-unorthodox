@@ -108,7 +108,7 @@ int main (int argc, char** argv)
     else if (module == "gate")
     {
         gate.prepare (fs, block, 2);
-        GateSettings s; s.enabled = true; s.thresholdDb = num ("thr", -50.0f); s.rangeDb = num ("range", 20.0f); s.attackMs = num ("att", 1.5f); s.releaseMs = num ("rel", 120.0f); s.holdMs = num ("hold", 40.0f);
+        GateSettings s; s.enabled = true; s.design = (int) num ("engine", 1) >= 3 ? 2 : 1; s.thresholdDb = num ("thr", -50.0f); s.rangeDb = num ("range", 20.0f); s.attackMs = num ("att", 1.5f); s.releaseMs = num ("rel", 120.0f); s.holdMs = num ("hold", 40.0f);
         gate.setSettings (s);
     }
     else if (module != "none") { std::printf ("unknown module %s\n", argv[3]); return 2; }

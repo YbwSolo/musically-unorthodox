@@ -62,7 +62,7 @@ export function Talk({ open, onOpen }: { open: boolean; onOpen: (open: boolean) 
       </form>
       {open && (
         <div className="talk-foot">
-          <span>{talk?.model ? `Reading with ${talk.model}, on this computer` : 'Plain reading. For freer wording and questions, install his language model on the Setup page.'}</span>
+          <span>{talk?.model ? `Reading with ${talk.model}, on this computer` : 'Plain reading. His language model is on the Setup page.'}</span>
           {turns.length > 0 && <button className="link-button" onClick={() => engine.assistant('clear')}>Start again</button>}
         </div>
       )}

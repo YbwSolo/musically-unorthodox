@@ -14,7 +14,12 @@ plugin called **MU 2 Preview** with its own plugin codes, published as a pre-rel
 | `ui2/src/bridge/` | The page's side of the bridge: message types (`protocol.ts`), the doorway (`backend.ts`), what the page knows about the engine (`engine.ts`), and a simulated engine for working in a browser (`mock.ts`) |
 | `ui2/src/robot/` | The robot: behaviour with no drawing in it (`brain.ts`, tested), its face (`visor.ts`), the 3D room and model (`scene.ts`), the drawing loop and its rules (`RobotStage.tsx`) |
 | `ui2/src/eq/` | The EQ display, drawn from the engine's own curve and analysers |
-| `ui2/src/hw/` | Knob, switch, meters, the circuit strip |
+| `ui2/src/hw/` | The design system's parts: knobs in three sizes (bound to a parameter, or free for a lesson), switches, choices, a module with its power key, lamp strips, the meter rail, the circuit strip. `Control` draws any parameter as whatever it is |
+| `ui2/src/pages/` | The pages. `spec.ts` lists which real parameters sit on the pages that are generated (Tone, Tune, FX, Master); Dynamics, EQ, Presets, Overview and Setup are built by hand. `spec.test.ts` checks every id against the plugin's own source |
+| `ui2/src/assistant/` | The conversation with MU-01. All the understanding is in the plugin (`Source/assistant/`); the page shows the conversation and sends what is typed |
+| `ui2/src/learn/` | The Learn page: lessons (`lessons.ts`, with goals judged from what the booth's tool measurably did), their pictures (`demos.tsx`) and the page |
+| `Source/assistant/Assistant.*` | MU-01's side of a conversation: a sentence becomes steps from a fixed list, read by the plugin itself or by the local language model held to a schema; every change goes through the command system |
+| `Source/learn/PracticeBooth.*` | The lessons' separate signal path: its own loop, tools and settings, never the mix's |
 | `tools/character/` | The pipeline that turns the studio's original MU-01 model into the three GLB files in `ui2/public/models` |
 | `Source/ui2/Bridge.*` | The engine's side of the bridge. No web view in it, so it is tested without one |
 | `Source/ui2/WebEditor.*` | The web view in the plugin window, and the pack the page is served from |

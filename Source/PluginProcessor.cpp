@@ -181,6 +181,7 @@ void MUProcessor::pullParameters()
     GateSettings g;
     g.enabled = pGateOn->load() > 0.5f; g.thresholdDb = pGateThr->load(); g.rangeDb = pGateRange->load();
     g.attackMs = pGateAtt->load(); g.releaseMs = pGateRel->load(); g.holdMs = pGateHold->load();
+    g.design = engineVersion.load() >= 3 ? 2 : 1;
     gate.setSettings (g);
 
     eq.setEnabled (pEqOn->load() > 0.5f);
