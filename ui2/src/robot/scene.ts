@@ -7,13 +7,15 @@ import { ChestDisplay, Visor } from './visor'
 
 // The robot's room and the robot in it, drawn in real time with WebGL.
 //
-// The model is an ordinary rigged GLB: a skinned mesh, a skeleton and named animation clips. Everything here
-// works from the names listed in ui2/README.md, so the placeholder can be replaced by the real character
-// without touching this file. Clips are blended by the animation mixer; on top of them the head is turned
-// towards the pointer and a few lights follow the sound.
+// The model is MU-01: a rigged GLB with a skinned mesh, a skeleton and named animation clips, made from the
+// studio's own character by the pipeline in tools/character. Everything here works from the names listed in
+// ui2/README.md. Clips are blended by the animation mixer; on top of them the head is turned towards the
+// pointer, the face and chest screens are drawn live, and the parts that light up follow the sound.
 
 const YELLOW = 0xfbf20d
 const ONE_SHOTS: OneShot[] = ['Wave', 'Flinch', 'Cheer', 'IdleStretch']
+/** how tall the character stands in the room, whatever size it was modelled at */
+const HEIGHT = 1.6
 
 export interface SceneInfo { renderer: string; calls: number; triangles: number; clips: string[]; joints: number }
 
@@ -30,6 +32,10 @@ export class RobotScene {
   private antenna: THREE.Object3D | null = null
   private model: THREE.Object3D | null = null
   private glow: THREE.MeshStandardMaterial[] = []
+  private glowHead: THREE.MeshStandardMaterial[] = []
+  private glowBody: THREE.MeshStandardMaterial[] = []
+  private glowLegs: THREE.MeshStandardMaterial[] = []
+  private fit = 1
   private visor = new Visor()
   private visorTexture: THREE.CanvasTexture
   private chestPanel = new ChestDisplay()
@@ -142,6 +148,11 @@ export class RobotScene {
     const gltf = await new GLTFLoader().loadAsync(url)
     const model = gltf.scene
     this.model = model
+    // stand it on the floor at the room's scale
+    const box = new THREE.Box3().setFromObject(model)
+    this.fit = HEIGHT / Math.max(0.01, box.max.y - box.min.y)
+    model.scale.setScalar(this.fit)
+    model.position.y = -box.min.y * this.fit + 0.028
     model.traverse((o) => {
       const mesh = o as THREE.Mesh
       if (mesh.isMesh) {
@@ -149,9 +160,15 @@ export class RobotScene {
         mesh.frustumCulled = false            // a skinned mesh moves outside the box it was measured in
         const mat = mesh.material as THREE.MeshStandardMaterial
         if (mat?.name === 'glow') this.glow.push(mat)
+        // the three zones of the character light up separately: headphone badges, chest badge, piano-key soles
+        if (mat?.name === 'mu_head') this.glowHead.push(mat)
+        if (mat?.name === 'mu_body') this.glowBody.push(mat)
+        if (mat?.name === 'mu_legs') this.glowLegs.push(mat)
         if (o.name === 'Visor' || mat?.name === 'visor') {
+          // the face is light added on top of the black glass underneath, so the glass keeps its reflections
           mesh.castShadow = false
-          mesh.material = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: this.visorTexture, emissiveIntensity: 1.25, roughness: 0.15, metalness: 0 })
+          mesh.renderOrder = 2
+          mesh.material = new THREE.MeshBasicMaterial({ map: this.visorTexture, color: new THREE.Color(1.5, 1.5, 1.5), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false })
         }
         if (o.name === 'ChestDisplay' || mat?.name === 'chest') {
           mesh.castShadow = false
@@ -244,10 +261,13 @@ export class RobotScene {
       this.euler.set(0, 0, Math.sin(performance.now() * 0.02) * 0.25 * out.energy)
       this.antenna.quaternion.multiply(this.lookQ.setFromEuler(this.euler))
     }
-    if (this.model) this.model.scale.y = 1 - 0.014 * out.pulse * out.energy
+    if (this.model) this.model.scale.y = this.fit * (1 - 0.01 * out.pulse * out.energy)
 
     const asleep = out.face === 'sleep', alert = out.face === 'alert'
     for (const m of this.glow) m.emissiveIntensity = asleep ? 0.08 : 0.5 + 0.9 * out.energy + 0.4 * out.pulse
+    for (const m of this.glowHead) m.emissiveIntensity = asleep ? 0.06 : 0.7 + 1.5 * out.pulse + 0.5 * out.energy
+    for (const m of this.glowBody) m.emissiveIntensity = asleep ? 0.06 : 0.9 + 1.1 * out.energy
+    for (const m of this.glowLegs) m.emissiveIntensity = asleep ? 0.04 : 0.3 + 1.8 * out.pulse * (0.4 + 0.6 * out.energy)
     this.ring.emissiveIntensity = asleep ? 0.05 : 0.25 + 0.9 * out.pulse + 0.2 * out.energy
     this.rim.color.setHex(alert ? 0xff3b30 : YELLOW)
     this.rim.intensity = asleep ? 0.6 : 3.2 + 3.5 * out.pulse + (alert ? 6 : 0)

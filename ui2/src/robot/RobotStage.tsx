@@ -34,7 +34,9 @@ export function RobotStage({ gfx }: { gfx: number }) {
     let pointer: { x: number; y: number } | null = null
     let pointerAt = 0, clicked = false
 
-    scene.load('./models/mu-bot.glb').then(() => {
+    // each graphics mode loads its own version of MU-01: 30,000 triangles with 2K textures, 15,000 with 1K,
+    // or 7,000 with 512-pixel textures
+    scene.load(`./models/mu01_${gfx >= 2 ? 'high' : gfx === 1 ? 'low' : 'min'}.glb`).then(() => {
       if (disposed) return
       ready = true
       const info = scene.info()
@@ -130,7 +132,7 @@ export function RobotStage({ gfx }: { gfx: number }) {
   return (
     <div className="bay-view" data-paused={paused || undefined}>
       {/* a new canvas for every attempt: a canvas that has lost its context cannot be given a fresh one */}
-      <canvas key={`${attempt}-${gfx}`} ref={canvasRef} className="bay-canvas" aria-label="The MU robot. Click it to say hello." />
+      <canvas key={`${attempt}-${gfx}`} ref={canvasRef} className="bay-canvas" aria-label="MU-01. Click to say hello." />
       {problem && (
         <div className="bay-note" role="status">
           <strong>{problem === 'lost' ? 'The 3D view stopped' : 'No 3D on this computer'}</strong>

@@ -15,7 +15,7 @@ plugin called **MU 2 Preview** with its own plugin codes, published as a pre-rel
 | `ui2/src/robot/` | The robot: behaviour with no drawing in it (`brain.ts`, tested), its face (`visor.ts`), the 3D room and model (`scene.ts`), the drawing loop and its rules (`RobotStage.tsx`) |
 | `ui2/src/eq/` | The EQ display, drawn from the engine's own curve and analysers |
 | `ui2/src/hw/` | Knob, switch, meters, the circuit strip |
-| `ui2/tools/make_robot.py` | Writes the placeholder robot, `public/models/mu-bot.glb` |
+| `tools/character/` | The pipeline that turns the studio's original MU-01 model into the three GLB files in `ui2/public/models` |
 | `Source/ui2/Bridge.*` | The engine's side of the bridge. No web view in it, so it is tested without one |
 | `Source/ui2/WebEditor.*` | The web view in the plugin window, and the pack the page is served from |
 | `Source/tests/WebCheck.cpp` | `MUWebCheck bridge` (no browser) and `MUWebCheck web` (real editors, real web view) |
@@ -73,16 +73,25 @@ gestures and automation exactly as from a native control.
 
 ## The robot model
 
-`mu-bot.glb` is a stand-in made by `tools/make_robot.py`. It is a real rigged model (16 joints, one skinned
-mesh, physically based materials, nine clips), so the real character can replace it by exporting a GLB from
-Blender that keeps these names:
+The robot is MU-01, the studio's own character. `ui2/public/models` holds three versions, one per graphics
+mode, all made from the original model by `tools/character/build_all.sh`:
+
+| File | Used by | Triangles | Textures |
+| --- | --- | --- | --- |
+| `mu01_high.glb` | High, Standard | 30,000 | 2048 |
+| `mu01_low.glb` | Low | 15,000 | 1024 |
+| `mu01_min.glb` | Performance | 7,000 | 512 |
+
+The page works from names, so a new export only has to keep them:
 
 | Kind | Names | Notes |
 | --- | --- | --- |
 | Clips that loop | `Idle`, `IdleLook`, `Groove`, `Think`, `Sleep` | `Groove` must be exactly two beats long with the low point of the bounce on each beat: it is placed by the song's beat position |
-| Clips that play once | `Wave`, `Flinch`, `Cheer`, `IdleStretch` | |
-| Joints | `Head`, `Chest`, `Antenna` | Turned in code on top of the clips (looking at the pointer, wobble). Missing ones are skipped |
-| Mesh | `Visor` (or a material named `visor`) | A flat panel with texture coordinates; the face is painted onto it |
-| Materials | `glow` | Any material with this name is brightened by the sound |
+| Clips that play once | `Wave`, `Flinch`, `Cheer`, `IdleStretch` | They start and end in the standing pose |
+| Joints | `Head`, `Chest` | Turned in code on top of the clips (looking at the pointer). Their own axes must be X left, Y up, Z forward |
+| Mesh | `Visor` | A curved screen just over the visor glass with texture coordinates 0 to 1. The face is drawn onto it as added light, so the glass underneath keeps its reflections |
+| Mesh | `ChestDisplay` | A flat screen in the lower chest panel |
+| Materials | `mu_head`, `mu_body`, `mu_legs` | The same textures three times. Each one's glow is driven separately: headphone badges, chest badge, piano-key soles |
 
-A clip that is missing falls back to `Idle`. The robot faces +Z, stands on the origin and is about 1.6 units tall.
+A clip that is missing falls back to `Idle`. The character faces +Z and stands on the origin; the page scales
+it to the room, so the size it was modelled at does not matter.

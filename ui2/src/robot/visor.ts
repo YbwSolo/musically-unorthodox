@@ -27,10 +27,22 @@ export class Visor {
   private previous: Face = 'calm'
   private mix = 1              // 0 = still the previous face, 1 = fully the shown one
 
+  private dots: HTMLCanvasElement
+
   constructor() {
     this.canvas = document.createElement('canvas')
     this.canvas.width = W; this.canvas.height = H
     this.ctx = this.canvas.getContext('2d')!
+    // MU-01's face is a grid of small lights, as on the original character. The grid is made once and every
+    // face is seen through it.
+    this.dots = document.createElement('canvas')
+    this.dots.width = W; this.dots.height = H
+    const d = this.dots.getContext('2d')!
+    d.fillStyle = '#1c1c1c'; d.fillRect(0, 0, W, H)
+    d.fillStyle = '#ffffff'
+    const pitch = 6
+    for (let y = pitch / 2, row = 0; y < H; y += pitch * 0.866, row++)
+      for (let x = (row % 2 ? pitch : pitch / 2); x < W; x += pitch) { d.beginPath(); d.arc(x, y, pitch * 0.36, 0, Math.PI * 2); d.fill() }
   }
 
   draw(input: VisorInput, dt: number) {
@@ -43,7 +55,7 @@ export class Visor {
     this.mix = Math.min(1, this.mix + dt / 0.18)
 
     g.globalAlpha = 1
-    g.fillStyle = '#020202'
+    g.fillStyle = '#000000'
     g.fillRect(0, 0, W, H)
     if (this.mix < 1) { g.globalAlpha = 1 - this.mix; this.face(this.previous, input) }
     g.globalAlpha = this.mix
@@ -57,9 +69,10 @@ export class Visor {
       g.fillStyle = YELLOW; g.fillRect(40, H - 16, (W - 80) * Math.min(1, input.progress), 6)
     }
     g.shadowBlur = 0
-    // the fine lines of a display, so the face reads as a screen and not a sticker
-    g.fillStyle = 'rgba(0,0,0,0.28)'
-    for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1)
+    // seen through the grid of lights
+    g.globalCompositeOperation = 'multiply'
+    g.drawImage(this.dots, 0, 0)
+    g.globalCompositeOperation = 'source-over'
   }
 
   private face(face: Face, input: VisorInput) {
@@ -148,7 +161,7 @@ export class Visor {
           // the everyday face: rounded eyes with a slightly lowered lid, which reads as confident
           const h = (58 + energy * 10) * open
           roundRect(g, x - 27, cy - h / 2, 54, h, Math.min(22, h / 2)); g.fill()
-          g.save(); g.shadowBlur = 0; g.fillStyle = '#020202'
+          g.save(); g.shadowBlur = 0; g.fillStyle = '#000000'
           g.beginPath(); g.moveTo(x - 34, cy - h / 2 - 2); g.lineTo(x + 34, cy - h / 2 - 2); g.lineTo(x + 34, cy - h / 2 + (left ? 12 : 4)); g.lineTo(x - 34, cy - h / 2 + (left ? 4 : 12)); g.closePath(); g.fill()
           g.restore()
         }
@@ -176,11 +189,11 @@ export class ChestDisplay {
   private ctx: CanvasRenderingContext2D
   constructor() {
     this.canvas = document.createElement('canvas')
-    this.canvas.width = 256; this.canvas.height = 112
+    this.canvas.width = 200; this.canvas.height = 160
     this.ctx = this.canvas.getContext('2d')!
   }
   draw(mode: ChestMode, levels: Float32Array, progress: number) {
-    const g = this.ctx, w = 256, h = 112
+    const g = this.ctx, w = 200, h = 160
     g.fillStyle = '#030303'; g.fillRect(0, 0, w, h)
     if (mode === 'off') return
     const colour = mode === 'warn' ? RED : YELLOW

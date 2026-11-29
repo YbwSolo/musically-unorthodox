@@ -366,7 +366,7 @@ static int webChecks()
         note ("Engine messages", "the engine sent " + juce::String (sentHz, 1) + " a second (it aims for " + juce::String (web->getBridge().currentFrameHz()) + "; fewer means this machine's main thread was busy); the page counted "
               + s2["engineHz"].toString() + " a second; " + juce::String (inFlight) + " sent but not yet counted at the page's last report");
         check ((int) s2["engineHz"] >= 8 && inFlight < 120, "Frames sent by the engine arrive at the page and do not pile up", s2["engineHz"].toString() + " a second counted, " + juce::String (inFlight) + " outstanding");
-        if (webgl == "ok") check ((int) s["joints"] == 16 && (int) s["clips"] == 9, "The robot's model, skeleton and clips load", s["joints"].toString() + " joints, " + s["clips"].toString() + " clips");
+        if (webgl == "ok") check ((int) s["joints"] == 30 && (int) s["clips"] == 9, "The robot's model, skeleton and clips load", s["joints"].toString() + " joints, " + s["clips"].toString() + " clips");
     }
     else note ("3D in this web view", "the page never reported its drawing (no 3D, or no animation frames on this machine)");
 
