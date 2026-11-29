@@ -76,6 +76,51 @@ export interface SlowState {
   update: { phase: number; build: number; version: string; message: string; notes: string; percent: number }
   track: string
   instances: number
+  /** which generation of the sound engine this instance runs, and the newest there is */
+  engine?: number
+  engineNewest?: number
+  /** the language model MU-01 thinks with. setup: 0 unsupported, 1 not installed, 2 downloading, 3 ready, 4 failed */
+  tutor?: { setup: number; model: string; progress: number; message: string; offer: string; offerMb: number; builtIn: boolean }
+  /** a control has moved since the loaded preset was loaded */
+  edited?: boolean
+  canUndo?: boolean
+  canRedo?: boolean
+}
+
+export type PageId = 'overview' | 'eq' | 'dynamics' | 'tone' | 'tune' | 'fx' | 'master' | 'presets' | 'learn' | 'setup'
+
+/** The Dynamics page's scope. lv and gr are the points written since the last message (one every 10 ms). */
+export interface Dyn { lv: number[]; gr: number[]; in: number; out: number; comp: number; gate: number; ds: number; ess: number }
+
+export interface PresetEntry { i: number; name: string; about: string; category?: string; role?: string }
+export interface PresetList {
+  chains: PresetEntry[]
+  sounds: PresetEntry[]
+  tools: { id: string; name: string; about: string; loaded: string; presets: PresetEntry[] }[]
+  mine: { scope: string; name: string; about: string }[]
+  loaded: string; edited: boolean; sound: string
+}
+export interface PresetsAnswer { action: string; ref?: number; ok: boolean; text: string; list: PresetList }
+
+/** One turn of the conversation with MU-01. state: 1 being heard (an open offer), 2 kept, 3 put back, 4 carried into a later offer. */
+export interface Turn { you: boolean; text: string; lines?: string[]; token?: number; state?: number; model?: boolean }
+export interface Talk { turns: Turn[]; busy: '' | 'thinking' | 'listening'; listened: number; offer: number; hearing: boolean; findings: number; model: string; version: number }
+
+export interface BoothSettings {
+  tool: number; bypass: boolean
+  threshold: number; ratio: number; attack: number; release: number; makeup: number
+  eqType: number; eqFreq: number; eqGain: number; eqQ: number; eqSolo: boolean
+  rvType: number; rvDecay: number; rvMix: number; rvPre: number; rvSize: number
+}
+export interface BoothPicture {
+  before: number[]; after: number[]; reduction: number[]; curve: number[]; spectrum: number[]; decay: number[]
+  tailSeconds: number; rt60: number; maxReduction: number; avgReduction: number
+  peakBefore: number; peakAfter: number; loudBefore: number; loudAfter: number; crestBefore: number; crestAfter: number; spreadBefore: number; spreadAfter: number
+}
+export interface Practice {
+  ref?: number
+  armed: boolean; playing: boolean; source: string; head: number; gr: number; capture: number; captured: boolean; seconds: number
+  peakDb?: number; settings?: BoothSettings; picture?: BoothPicture
 }
 
 /** One thing asked of the plugin: a command from the catalogue with its settings by name, e.g.
@@ -103,6 +148,13 @@ export type Call =
   | { op: 'size'; value: number }
   | { op: 'update'; action: 'check' | 'install' }
   | { op: 'command'; action: 'list' | 'plan' | 'preview' | 'apply' | 'discard' | 'undo' | 'redo' | 'status'; ref?: number; token?: number; on?: boolean; commands?: CommandRequest[] }
+  | { op: 'view'; page: PageId }
+  | { op: 'action'; name: 'comp.auto' | 'key.find' | 'reverb.fit' | 'tone.fit' | 'eq.reset'; ref?: number }
+  | { op: 'presets'; action: 'list' | 'apply' | 'save' | 'delete' | 'rename'; ref?: number; kind?: 'chain' | 'sound' | 'tool' | 'mine'; index?: number; scope?: string; name?: string; to?: string; replace?: boolean }
+  | { op: 'assistant'; action: 'say' | 'keep' | 'putBack' | 'compare' | 'clear' | 'status' | 'context'; text?: string; on?: boolean }
+  | ({ op: 'practice'; action: 'open' | 'close' | 'example' | 'capture' | 'play' | 'set' | 'picture'; ref?: number; name?: string; ring?: number; on?: boolean; picture?: boolean } & Partial<BoothSettings>)
+  | { op: 'tutor'; action: 'install' | 'cancel' | 'remove' | 'refresh' }
+  | { op: 'engine'; value: number }
   | { op: 'interface'; value: 'classic' }
 
 export interface EngineEvents {
@@ -114,6 +166,11 @@ export interface EngineEvents {
   'mu:state': SlowState
   'mu:error': { op: string; why: string }
   'mu:command': CommandAnswer
+  'mu:dyn': Dyn
+  'mu:presets': PresetsAnswer
+  'mu:note': { name: string; text: string; ref?: number }
+  'mu:assistant': Talk
+  'mu:practice': Practice
   'mu:pause': { on: boolean }
   'mu:opened': { ms: number }
   'mu:bye': Record<string, never>

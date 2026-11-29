@@ -100,19 +100,21 @@ void LocalAI::forgetConversation()
     history.clear();
 }
 
-void LocalAI::ask (const juce::String& systemPrompt, const juce::String& question, int conversation)
+bool LocalAI::ask (const juce::String& systemPrompt, const juce::String& question, int conversation, const juce::String& schema)
 {
-    if (isThreadRunning()) return;
+    // an answer is posted a moment before its thread has finished leaving: give it that moment
+    if (isThreadRunning() && (getStatus().busy || ! waitForThreadToExit (300))) return false;
     {
         const juce::ScopedLock sl (lock);
         const auto now = juce::Time::currentTimeMillis();
         if (conversation != historyOwner || now - historyTime > 10 * 60 * 1000) history.clear();
         historyOwner = conversation; historyTime = now;
-        pendingSystem = systemPrompt; pendingQuestion = question;
+        pendingSystem = systemPrompt; pendingQuestion = question; pendingSchema = schema;
         status.busy = true; status.error.clear();
     }
     job.store (Ask);
     startThread();
+    return true;
 }
 
 void LocalAI::installBuiltIn()
@@ -503,7 +505,7 @@ static juce::Array<juce::var> conversationMessages (const juce::String& systemPr
     return messages;
 }
 
-juce::String LocalAI::buildRequest (const juce::String& model, const juce::String& systemPrompt, const juce::String& question, const Earlier& earlier)
+juce::String LocalAI::buildRequest (const juce::String& model, const juce::String& systemPrompt, const juce::String& question, const Earlier& earlier, const juce::String& schema)
 {
     auto* options = new juce::DynamicObject();
     options->setProperty ("temperature", 0.2);
@@ -513,10 +515,11 @@ juce::String LocalAI::buildRequest (const juce::String& model, const juce::Strin
     root->setProperty ("stream", false);
     root->setProperty ("messages", conversationMessages (systemPrompt, question, earlier));
     root->setProperty ("options", juce::var (options));
+    if (schema.isNotEmpty()) root->setProperty ("format", juce::JSON::parse (schema));        // Ollama: a schema the answer is held to
     return juce::JSON::toString (juce::var (root), true);
 }
 
-juce::String LocalAI::buildChatRequest (const juce::String& systemPrompt, const juce::String& question, const Earlier& earlier)
+juce::String LocalAI::buildChatRequest (const juce::String& systemPrompt, const juce::String& question, const Earlier& earlier, const juce::String& schema)
 {
     auto* root = new juce::DynamicObject();
     root->setProperty ("model", kAlias);
@@ -524,10 +527,19 @@ juce::String LocalAI::buildChatRequest (const juce::String& systemPrompt, const 
     root->setProperty ("temperature", 0.2);
     root->setProperty ("max_tokens", 320);
     root->setProperty ("messages", conversationMessages (systemPrompt, question, earlier));
+    if (schema.isNotEmpty())
+    {
+        // the helper turns the schema into a grammar and only lets the model write what fits it
+        auto* js = new juce::DynamicObject();
+        js->setProperty ("name", "reply"); js->setProperty ("strict", true); js->setProperty ("schema", juce::JSON::parse (schema));
+        auto* format = new juce::DynamicObject();
+        format->setProperty ("type", "json_schema"); format->setProperty ("json_schema", juce::var (js));
+        root->setProperty ("response_format", juce::var (format));
+    }
     return juce::JSON::toString (juce::var (root), true);
 }
 
-juce::String LocalAI::parseAnswer (const juce::String& json)
+juce::String LocalAI::parseAnswer (const juce::String& json, bool exactlyAsWritten)
 {
     const auto v = juce::JSON::parse (json);
     auto text = v.getProperty ("message", juce::var()).getProperty ("content", "").toString();              // Ollama
@@ -537,6 +549,7 @@ juce::String LocalAI::parseAnswer (const juce::String& json)
     // some models wrap their private reasoning in tags; students only need the answer
     while (text.contains ("<think>") && text.contains ("</think>"))
         text = text.upToFirstOccurrenceOf ("<think>", false, false) + text.fromFirstOccurrenceOf ("</think>", false, false);
+    if (exactlyAsWritten) return text.trim();
     // the answer is shown as plain text, so drop the markdown small models like to add
     juce::StringArray lines;
     lines.addLines (text.replace ("**", ""));
@@ -588,13 +601,15 @@ void LocalAI::detect()
 void LocalAI::doAsk()
 {
     if (! getStatus().available) detect();
-    juce::String model, system, question;
+    juce::String model, system, question, schema;
     bool builtIn = false;
+    int owner = 0;
     Earlier earlier;
     {
         const juce::ScopedLock sl (lock);
-        model = status.model; system = pendingSystem; question = pendingQuestion; builtIn = status.builtIn; earlier = history;
+        model = status.model; system = pendingSystem; question = pendingQuestion; schema = pendingSchema; builtIn = status.builtIn; earlier = history; owner = historyOwner;
     }
+    const bool exact = schema.isNotEmpty();
     juce::String answer, error;
     if (model.isEmpty()) error = "The AI tutor is not turned on. Open Settings to turn it on.";
     else if (builtIn)
@@ -607,21 +622,21 @@ void LocalAI::doAsk()
            #else
             const juce::String headers;       // JUCE's Linux HTTP code (tests only) corrupts a POST that has extra headers
            #endif
-            const auto url = juce::URL ("http://127.0.0.1:" + juce::String (serverPort) + "/v1/chat/completions").withPOSTData (buildChatRequest (system, question, earlier));
+            const auto url = juce::URL ("http://127.0.0.1:" + juce::String (serverPort) + "/v1/chat/completions").withPOSTData (buildChatRequest (system, question, earlier, schema));
             if (auto in = url.createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inPostData)
                                                      .withConnectionTimeoutMs (240000).withStatusCode (&code).withExtraHeaders (headers)))
-                answer = parseAnswer (in->readEntireStreamAsString());
+                answer = parseAnswer (in->readEntireStreamAsString(), exact);
             if (answer.isEmpty()) error = "The AI tutor did not answer. Try asking again.";
         }
     }
     else
     {
         int code = 0;
-        const auto url = juce::URL (address + "/api/chat").withPOSTData (buildRequest (model, system, question, earlier));
+        const auto url = juce::URL (address + "/api/chat").withPOSTData (buildRequest (model, system, question, earlier, schema));
         // No extra headers: Ollama reads the body as JSON whatever the content type says (its own curl examples send none).
         auto in = url.createInputStream (juce::URL::InputStreamOptions (juce::URL::ParameterHandling::inPostData)
                                              .withConnectionTimeoutMs (120000).withStatusCode (&code));
-        if (in != nullptr) answer = parseAnswer (in->readEntireStreamAsString());
+        if (in != nullptr) answer = parseAnswer (in->readEntireStreamAsString(), exact);
         if (answer.isEmpty()) error = "The AI tutor did not answer. Check that Ollama is still running.";
     }
     const juce::ScopedLock sl (lock);
@@ -630,6 +645,6 @@ void LocalAI::doAsk()
         history.push_back ({ question, answer });
         if (history.size() > 2) history.erase (history.begin());
     }
-    status.busy = false; status.answer = answer; status.error = error; ++status.answerId;
+    status.busy = false; status.answer = answer; status.error = error; status.answerFor = owner; ++status.answerId;
 }
 }

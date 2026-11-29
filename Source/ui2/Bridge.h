@@ -30,6 +30,11 @@ namespace ev
     inline const juce::Identifier state  { "mu:state" };    // slow things: role, preset, assistant stages, tutor, lessons
     inline const juce::Identifier error  { "mu:error" };    // a call that was refused, and why
     inline const juce::Identifier command { "mu:command" }; // the answer to a "command" call: a plan, a result, what can be undone
+    inline const juce::Identifier dyn    { "mu:dyn" };      // the Dynamics page's scope: new level and reduction points, each stage's reduction
+    inline const juce::Identifier presets { "mu:presets" }; // the answer to a "presets" call
+    inline const juce::Identifier note   { "mu:note" };     // what an "action" did, in words
+    inline const juce::Identifier assistant { "mu:assistant" };   // MU-01's conversation, whenever it changes
+    inline const juce::Identifier practice { "mu:practice" };     // the Learn page's practice booth: where it is, what it holds
     inline const juce::Identifier bye    { "mu:bye" };      // the window is closing: the page must send nothing more
 }
 // the one event the page sends
@@ -82,6 +87,9 @@ public:
     juce::var buildEq (juce::uint64* hashOut = nullptr) const;
     juce::var buildSpec() const;
     juce::var buildState() const;
+    juce::var buildPresets() const;
+    juce::var buildPractice (bool withPicture) const;
+    juce::String currentView() const { return view; }
 
 private:
     struct Attached
@@ -91,6 +99,9 @@ private:
     };
     bool refuse (const juce::String& op, const juce::String& why);
     bool subscribe (const juce::var& ids);
+    bool handlePresets (const juce::var& message);
+    bool handlePractice (const juce::var& message);
+    void sendDyn();
     Attached* find (const juce::var& id);
     juce::var describe (juce::RangedAudioParameter&) const;
     static juce::var valueOf (juce::RangedAudioParameter&);
@@ -111,6 +122,12 @@ private:
     juce::var uiStats, probe;
     int statsSeen = 0, sentFrames = 0;
     int frameHz = 30;
+    // what the page is showing: only the streams that page draws are sent
+    juce::String view { "overview" };
+    double sinceDyn = 0.0, sinceTalk = 0.0, sincePractice = 0.0;
+    unsigned int dynSeen = 0;
+    bool dynPrimed = false;
+    int talkVersion = -1;
     JUCE_DECLARE_WEAK_REFERENCEABLE (Bridge)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Bridge)
 };

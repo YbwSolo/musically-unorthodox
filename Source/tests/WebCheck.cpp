@@ -257,6 +257,101 @@ static int bridgeChecks()
                    "Commands travel the bridge: planned without changing anything, kept, undone, and a bad value refused with the reason", plan["summary"][0].toString());
         }
 
+        // ---- build 11: pages, presets, MU-01, the practice booth
+        {
+            // only what the page being shown draws is sent
+            events.clear();
+            const bool viewed = bridge.handle (call ({ { "op", "view" }, { "page", "dynamics" } }));
+            run (0.6);
+            for (int i = 0; i < 30; ++i) { bridge.tick (1.0 / 30.0); }
+            const int dyns = count (mu2::ev::dyn), specsOnDyn = count (mu2::ev::spec);
+            const auto d = last (mu2::ev::dyn);
+            int mostPoints = 0;
+            for (auto& e : events) if (e.first == mu2::ev::dyn) mostPoints = juce::jmax (mostPoints, e.second["lv"].size());
+            check (viewed && dyns >= 28 && specsOnDyn == 0 && mostPoints >= 100 && d.hasProperty ("comp") && d.hasProperty ("gate") && ! bridge.handle (call ({ { "op", "view" }, { "page", "the moon" } })),
+                   "The Dynamics page is sent the compressor's scope thirty times a second, and the spectrum it does not draw is not sent", juce::String (dyns) + " scope messages, " + juce::String (specsOnDyn) + " spectra; the first carried " + juce::String (mostPoints) + " points to fill the scope");
+            bridge.handle (call ({ { "op", "view" }, { "page", "overview" } }));
+
+            // presets: listed from the plugin, loaded as one step of undo, saved to a file of your own
+            const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("mu-webcheck-presets-" + juce::String (juce::Random::getSystemRandom().nextInt (100000)));
+            UserPresets::setFolderForTesting (folder);
+            bridge.handle (call ({ { "op", "presets" }, { "action", "list" }, { "ref", 21 } }));
+            const auto listing = last (mu2::ev::presets)["list"];
+            const float ratioBefore = proc->getParam (ids::compRatio), thrBefore = proc->getParam (ids::compThreshold);
+            bridge.handle (call ({ { "op", "presets" }, { "action", "apply" }, { "kind", "chain" }, { "index", 1 } }));
+            const auto applied = last (mu2::ev::presets);
+            const bool loaded = applied["list"]["loaded"].toString() == listing["chains"][1]["name"].toString() && proc->commands.canUndo();
+            const auto presetState = bridge.buildState();
+            bridge.handle (call ({ { "op", "presets" }, { "action", "save" }, { "scope", "chain" }, { "name", "Web check" } }));
+            const bool saved = (bool) last (mu2::ev::presets)["ok"] && last (mu2::ev::presets)["list"]["mine"].size() == 1;
+            bridge.handle (call ({ { "op", "presets" }, { "action", "save" }, { "scope", "chain" }, { "name", "Web check" } }));
+            const bool refusedTwice = ! (bool) last (mu2::ev::presets)["ok"];
+            bridge.handle (call ({ { "op", "presets" }, { "action", "delete" }, { "scope", "chain" }, { "name", "Web check" } }));
+            const bool deleted = last (mu2::ev::presets)["list"]["mine"].size() == 0;
+            bridge.handle (call ({ { "op", "command" }, { "action", "undo" } }));
+            const bool undone = std::abs (proc->getParam (ids::compRatio) - ratioBefore) < 0.01f && std::abs (proc->getParam (ids::compThreshold) - thrBefore) < 0.01f;
+            folder.deleteRecursively();
+            check (listing["chains"].size() >= 10 && listing["tools"].size() >= 9 && listing["sounds"].size() >= 3 && loaded && (bool) presetState["canUndo"] && saved && refusedTwice && deleted && undone
+                   && ! bridge.handle (call ({ { "op", "presets" }, { "action", "apply" }, { "kind", "chain" }, { "index", 9999 } })),
+                   "Presets travel the bridge: every kind is listed, loading is one step of undo, a preset of your own is saved, not overwritten by accident, and deleted",
+                   juce::String (listing["chains"].size()) + " chains, " + juce::String (listing["sounds"].size()) + " sounds, " + juce::String (listing["tools"].size()) + " tools; loaded \"" + applied["list"]["loaded"].toString() + "\": " + applied["text"].toString().substring (0, 60));
+
+            // an action is a step of undo too, and says what it did
+            run (1.0);
+            bridge.handle (call ({ { "op", "action" }, { "name", "comp.auto" } }));
+            const auto said = last (mu2::ev::note)["text"].toString();
+            check (said.isNotEmpty() && ! bridge.handle (call ({ { "op", "action" }, { "name", "format.disk" } })), "An action (Auto set) says what it did, and only listed actions exist", said);
+            if (proc->commands.canUndo()) proc->commands.undo();
+
+            // MU-01: a sentence in, the conversation out, the offer kept or put back from the page
+            events.clear();
+            const auto before = proc->commands.capture();
+            bridge.handle (call ({ { "op", "assistant" }, { "action", "say" }, { "text", "make it brighter and a bit less compressed" } }));
+            const auto talk = last (mu2::ev::assistant);
+            const bool offered = (int) talk["offer"] != 0 && talk["turns"].size() == 2 && talk["turns"][1]["lines"].size() >= 1 && proc->commands.capture() != before;
+            bridge.handle (call ({ { "op", "assistant" }, { "action", "compare" }, { "on", false } }));
+            const bool compared = proc->commands.capture() == before && ! (bool) last (mu2::ev::assistant)["hearing"];
+            bridge.handle (call ({ { "op", "assistant" }, { "action", "putBack" } }));
+            const bool back = proc->commands.capture() == before && (int) last (mu2::ev::assistant)["offer"] == 0 && (int) last (mu2::ev::assistant)["turns"][1]["state"] == 3;
+            bridge.handle (call ({ { "op", "assistant" }, { "action", "clear" } }));
+            check (offered && compared && back && last (mu2::ev::assistant)["turns"].size() == 0 && ! bridge.handle (call ({ { "op", "assistant" }, { "action", "obey" } })),
+                   "MU-01's conversation travels the bridge: a sentence becomes an offer that is heard, compared, and put back from the page", talk["turns"][1]["text"].toString().substring (0, 80));
+
+            // the practice booth: its own settings, a picture from its own tools, nothing of the mix touched
+            const auto mixBefore = proc->commands.capture();
+            const bool closedRefused = ! bridge.handle (call ({ { "op", "practice" }, { "action", "play" }, { "on", true } }));
+            bridge.handle (call ({ { "op", "practice" }, { "action", "open" } }));
+            bridge.handle (call ({ { "op", "practice" }, { "action", "example" }, { "name", "drums" } }));
+            bridge.handle (call ({ { "op", "practice" }, { "action", "set" }, { "ref", 31 }, { "tool", 1 }, { "threshold", -28.0 }, { "ratio", 8.0 }, { "attack", 0.5 }, { "ratio2", "ignored" } }));
+            const auto pr = last (mu2::ev::practice);
+            const bool pictured = (bool) pr["armed"] && (int) pr["ref"] == 31 && pr["picture"]["before"].size() >= 400 && pr["picture"]["after"].size() == pr["picture"]["before"].size()
+                                  && (double) pr["picture"]["maxReduction"] > 6.0 && std::abs ((double) pr["settings"]["ratio"] - 8.0) < 0.01;
+            bridge.handle (call ({ { "op", "practice" }, { "action", "set" }, { "threshold", -9999.0 }, { "ratio", 1.0e9 } }));
+            const bool held = (double) last (mu2::ev::practice)["settings"]["threshold"] >= -60.0 && (double) last (mu2::ev::practice)["settings"]["ratio"] <= 20.0;
+            bridge.handle (call ({ { "op", "practice" }, { "action", "play" }, { "on", true } }));
+            bridge.handle (call ({ { "op", "view" }, { "page", "learn" } }));
+            run (0.5);
+            const bool playing = proc->getBooth().isPlaying();
+            bridge.handle (call ({ { "op", "view" }, { "page", "eq" } }));
+            const bool stoppedOnLeaving = ! proc->getBooth().isPlaying();
+            bridge.handle (call ({ { "op", "practice" }, { "action", "close" } }));
+            run (0.2);
+            check (closedRefused && pictured && held && playing && stoppedOnLeaving && ! proc->getBooth().isArmed() && proc->commands.capture() == mixBefore,
+                   "The practice booth travels the bridge: its picture comes from its own compressor, wild values are held to its ranges, its sound stops when the page is left, and the mix's settings never move",
+                   "max reduction " + pr["picture"]["maxReduction"].toString() + " dB over " + juce::String (pr["picture"]["before"].size()) + " points");
+            bridge.handle (call ({ { "op", "view" }, { "page", "overview" } }));
+
+            // which sound engine, and the language model's state, are in the slow state; the engine can be switched and switched back
+            const int engineWas = proc->getEngineVersion();
+            bridge.handle (call ({ { "op", "engine" }, { "value", 1 } }));
+            const bool legacy = proc->getEngineVersion() == 1 && (int) bridge.buildState()["engine"] == 1;
+            bridge.handle (call ({ { "op", "engine" }, { "value", 99 } }));
+            const bool newest = proc->getEngineVersion() == kEngineNewest;
+            proc->setEngineVersion (engineWas);
+            check (legacy && newest && bridge.buildState()["tutor"].hasProperty ("setup") && ! bridge.handle (call ({ { "op", "tutor" }, { "action", "explode" } })),
+                   "The sound engine of a song can be switched from the page and back; anything above the newest is the newest");
+        }
+
         // ---- the size switch
         int asked = -1;
         bridge.onSizeRequested = [&asked] (int s) { asked = s; };
@@ -421,9 +516,9 @@ static int webChecks()
             const auto p = juce::JSON::parse (web->getBridge().lastProbe()["probe"].toString());
             const auto sw = p["items"][".switch"], kn = p["items"][".knob"];
             const int winH = (int) p["win"][1];
-            check ((int) sw["n"] == 4 && (int) kn["n"] == 4 && (int) sw["w"] > 20 && (int) sw["h"] > 20 && (int) kn["w"] > 20 && (int) kn["h"] > 20
+            check ((int) sw["n"] == 4 && (int) kn["n"] == 5 && (int) sw["w"] > 20 && (int) sw["h"] > 20 && (int) kn["w"] > 20 && (int) kn["h"] > 20
                      && (int) sw["y"] > 0 && (int) sw["y"] + (int) sw["h"] <= winH && (int) kn["y"] > 0 && (int) kn["y"] + (int) kn["h"] <= winH,
-                   "The four switches and four knobs are inside the window, with a real size",
+                   "The Overview page's four switches and five knobs are inside the window, with a real size",
                    "first switch " + sw["w"].toString() + "x" + sw["h"].toString() + " at y " + sw["y"].toString() + ", first knob " + kn["w"].toString() + "x" + kn["h"].toString() + " at y " + kn["y"].toString() + ", window " + juce::String (winH) + " high");
             const auto mt = p["items"][".meters"];
             check ((int) mt["h"] > 20 && (int) mt["y"] + (int) mt["h"] <= winH, "The meters fit inside the window", mt["h"].toString() + " high at y " + mt["y"].toString());
@@ -445,6 +540,63 @@ static int webChecks()
         pump (2500);
     }
    #endif
+
+    // ---- every page: it opens, every control on it is one of the engine's real parameters, and it fits the window
+    {
+        const char* pages[] = { "eq", "dynamics", "tone", "tune", "fx", "master", "presets", "learn", "setup", "overview" };
+        juce::StringArray report;
+        bool allGood = true;
+        int step = 7100;
+        web->runScript ("window.__muEngine.setOption('bot', 0);");          // the 3D view off, so a slow build machine has time to paint the pages
+        pump (1500);
+        for (auto* name : pages)
+        {
+            ++step;
+            web->runScript ("window.__muEngine.view('" + juce::String (name) + "');");
+            pump (1400);
+            web->runScript (juce::String (R"JS((() => {
+                const stage = document.querySelector('.stage').getBoundingClientRect();
+                const inside = [...document.querySelectorAll('.stage .knob, .stage .switch, .stage .plate-button, .stage .rail-key, .stage canvas, .stage .module-body, .stage .shelf')]
+                                   .filter((e) => !e.parentElement.closest('.module-stage .module-body, .shelf')).map((e) => e.getBoundingClientRect());
+                const out = { page: document.querySelector('.unit').dataset.page, controls: document.querySelectorAll('.stage .knob, .stage .switch, .stage .choice').length,
+                              things: inside.length, zero: inside.filter((r) => r.width < 4 || r.height < 4).length,
+                              below: inside.filter((r) => r.bottom > innerHeight + 1).length, stage: [Math.round(stage.width), Math.round(stage.height)],
+                              scroll: document.documentElement.scrollHeight - innerHeight, unknown: window.__muEngine.unknown,
+                              flowing: [...document.querySelectorAll('canvas')].filter((c) => getComputedStyle(c).position !== 'absolute').length };
+                window.__muEngine.reportStats({ probe: JSON.stringify(out), step: STEP });
+            })())JS").replace ("STEP", juce::String (step)));
+            const int want = step;
+            const bool got = waitFor ([&] { return (int) web->getBridge().lastProbe()["step"] == want; }, 6000);
+            const auto p = got ? juce::JSON::parse (web->getBridge().lastProbe()["probe"].toString()) : juce::var();
+            const bool good = got && p["page"].toString() == name && (int) p["things"] > 0 && (int) p["zero"] == 0 && (int) p["below"] == 0 && (int) p["scroll"] <= 0
+                              && p["unknown"].size() == 0 && (int) p["flowing"] == 0;
+            allGood = allGood && good;
+            report.add (juce::String (name) + (good ? ": " : ": NOT RIGHT ") + (got ? p["controls"].toString() + " controls, " + p["things"].toString() + " things drawn"
+                        + ((int) p["zero"] > 0 ? ", " + p["zero"].toString() + " with no size" : juce::String()) + ((int) p["below"] > 0 ? ", " + p["below"].toString() + " below the window" : juce::String())
+                        + (p["unknown"].size() > 0 ? ", unknown: " + juce::JSON::toString (p["unknown"], true) : juce::String()) : juce::String ("no answer")));
+           #if JUCE_MAC
+            if (juce::String (name) == "dynamics" || juce::String (name) == "presets" || juce::String (name) == "learn" || juce::String (name) == "fx")
+            {
+                juce::ChildProcess shot;
+                if (shot.start (juce::StringArray { "/usr/sbin/screencapture", "-x", "webcheck-mac-" + juce::String (name) + ".png" })) shot.waitForProcessToFinish (10000);
+            }
+           #endif
+        }
+        check (allGood, "Every page opens; every control on it is a real parameter of the engine, has a size and is inside the window", report.joinIntoString ("; "));
+
+        // the conversation: a sentence typed in the page reaches MU-01 in the plugin and an offer comes back
+        web->runScript ("window.__muEngine.say('make it a bit warmer');");
+        const bool offered = waitFor ([&] { return session->get (0).getAssistant().offer() != 0; }, 5000);
+        web->runScript ("setTimeout(() => window.__muEngine.reportStats({ probe: JSON.stringify(window.__muEngine.talk), step: 7200 }), 600);");
+        const bool told = waitFor ([&] { return (int) web->getBridge().lastProbe()["step"] == 7200; }, 6000);
+        const auto talk = told ? juce::JSON::parse (web->getBridge().lastProbe()["probe"].toString()) : juce::var();
+        web->runScript ("window.__muEngine.assistant('putBack');");
+        const bool putBack = waitFor ([&] { return session->get (0).getAssistant().offer() == 0; }, 5000);
+        check (offered && told && (int) talk["offer"] != 0 && talk["turns"].size() >= 2 && putBack, "A sentence typed in the page reaches MU-01, his offer comes back to the page, and Put back takes it away",
+               told ? talk["turns"][talk["turns"].size() - 1]["text"].toString().substring (0, 90) : juce::String ("the page did not answer"));
+        web->runScript ("window.__muEngine.setOption('bot', 1);");
+        pump (2500);
+    }
 
     // ---- the page moves a control; the host sees one gesture
     host = {};

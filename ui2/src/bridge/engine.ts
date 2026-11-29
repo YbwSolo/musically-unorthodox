@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { connect, type Backend } from './backend'
-import { PROTOCOL, SILENT_FRAME, type Call, type CommandAnswer, type CommandRequest, type EqState, type Frame, type Hello, type Options, type ParamMeta, type ParamValue, type SlowState, type Spec } from './protocol'
+import { PROTOCOL, SILENT_FRAME, type BoothSettings, type Call, type CommandAnswer, type CommandRequest, type Dyn, type EqState, type Frame, type Hello, type Options, type PageId, type ParamMeta, type ParamValue, type Practice, type PresetList, type PresetsAnswer, type SlowState, type Spec, type Talk } from './protocol'
 
 // What the page knows about the engine, kept in one place.
 //
@@ -30,6 +30,7 @@ class Engine {
   governor = 0
   /** the graphics mode in force: what was chosen, unless the safeguard has stepped it down */
   gfx() { return this.governor === 0 ? this.options.gfx : this.governor === 1 ? Math.min(this.options.gfx, 1) : 0 }
+  unknown: string[] = []
   meta = new Map<string, ParamMeta>()
   values = new Map<string, ParamValue>()
   /** the parameter the person touched last, and when: the robot looks at what you are doing */
@@ -51,6 +52,8 @@ class Engine {
       if (this.wanted.size) b.call({ op: 'subscribe', ids: [...this.wanted] })
     })
     b.on('mu:params', (p) => {
+      // a control the engine does not have is a mistake in the page: remembered, so the checks can say which
+      if (p.unknown) for (const id of p.unknown) if (!this.unknown.includes(id)) this.unknown.push(id)
       if (p.meta) for (const [id, m] of Object.entries(p.meta)) this.meta.set(id, m)
       for (const [id, v] of Object.entries(p.values)) {
         // while a control is held the hand decides its position (an echo arriving late would tug it back), but the
@@ -69,6 +72,23 @@ class Engine {
       this.history = { canUndo: a.canUndo, canRedo: a.canRedo, previewing: a.previewing }
       this.notify('history')
       if (a.ref !== undefined) { const done = this.waiting.get(a.ref); this.waiting.delete(a.ref); done?.(a) }
+    })
+    b.on('mu:dyn', (d) => {
+      // the scope's own history: the newest points pushed on, the oldest dropped off
+      for (let i = 0; i < d.lv.length; i++) { this.scope.lv[this.scope.at] = d.lv[i]; this.scope.gr[this.scope.at] = d.gr[i]; this.scope.at = (this.scope.at + 1) % SCOPE }
+      this.dyn = d; this.dynAt = performance.now()
+    })
+    b.on('mu:presets', (a) => {
+      this.presets = a.list; this.notify('presets')
+      if (a.ref !== undefined) { const done = this.waitingPresets.get(a.ref); this.waitingPresets.delete(a.ref); done?.(a) }
+    })
+    b.on('mu:note', (n) => { this.note = { ...n, at: performance.now() }; this.notify('note') })
+    b.on('mu:assistant', (t) => { this.talk = t; this.notify('talk') })
+    b.on('mu:practice', (p) => {
+      // the light, frequent message carries no picture: keep the last one
+      this.practice = { ...p, settings: p.settings ?? this.practice?.settings, picture: p.picture ?? (p.armed ? this.practice?.picture : undefined), peakDb: p.peakDb ?? this.practice?.peakDb }
+      if (p.picture || !p.armed) this.notify('practice')
+      this.notify('practiceLive')
     })
     b.on('mu:pause', (p) => { this.paused = p.on; this.notify('paused') })
     b.on('mu:opened', (o) => { this.openedMs = o.ms; this.notify('hello') })
@@ -169,9 +189,50 @@ class Engine {
   discard(token: number) { return this.ask({ action: 'discard', token }) }
   undo() { this.touched = { id: 'command', at: performance.now() }; return this.ask({ action: 'undo' }) }
   redo() { this.touched = { id: 'command', at: performance.now() }; return this.ask({ action: 'redo' }) }
+  // ---- which page is showing: the engine sends only what that page draws
+  page: PageId = 'overview'
+  view(page: PageId) { if (page === this.page) return; this.page = page; this.notify('page'); this.send({ op: 'view', page }) }
+
+  // ---- the Dynamics page
+  dyn: Dyn | null = null
+  dynAt = 0
+  scope = { lv: new Float32Array(SCOPE).fill(-100), gr: new Float32Array(SCOPE), at: 0 }
+  note: { name: string; text: string; at: number } | null = null
+  action(name: Extract<Call, { op: 'action' }>['name']) { this.touched = { id: 'command', at: performance.now() }; this.send({ op: 'action', name }) }
+
+  // ---- presets
+  presets: PresetList | null = null
+  private waitingPresets = new Map<number, (a: PresetsAnswer) => void>()
+  presetCall(call: Omit<Extract<Call, { op: 'presets' }>, 'op' | 'ref'>): Promise<PresetsAnswer | null> {
+    return new Promise((resolve) => {
+      const ref = this.nextRef++
+      this.waitingPresets.set(ref, resolve)
+      if (call.action === 'apply') this.touched = { id: 'command', at: performance.now() }
+      this.send({ op: 'presets', ref, ...call })
+      window.setTimeout(() => { if (this.waitingPresets.delete(ref)) resolve(null) }, 5000)
+    })
+  }
+
+  // ---- MU-01's conversation
+  talk: Talk | null = null
+  say(text: string) { this.touched = { id: 'command', at: performance.now() }; this.send({ op: 'assistant', action: 'say', text }) }
+  assistant(action: 'keep' | 'putBack' | 'clear' | 'status', on?: boolean) { this.send({ op: 'assistant', action, on }) }
+  compare(on: boolean) { this.send({ op: 'assistant', action: 'compare', on }) }
+  lessonContext(text: string) { this.send({ op: 'assistant', action: 'context', text }) }
+
+  // ---- the practice booth (Learn)
+  practice: Practice | null = null
+  booth(call: Omit<Extract<Call, { op: 'practice' }>, 'op'>) { this.send({ op: 'practice', ...call } as Call) }
+  boothSet(settings: Partial<BoothSettings>, picture = true) { this.send({ op: 'practice', action: 'set', picture, ...settings } as Call) }
+
+  tutor(action: 'install' | 'cancel' | 'remove' | 'refresh') { this.send({ op: 'tutor', action }) }
+  setEngine(value: number) { this.send({ op: 'engine', value }) }
   goClassic() { this.send({ op: 'interface', value: 'classic' }) }
   reportStats(data: Record<string, unknown>) { this.send({ op: 'stats', data }) }
 }
+
+/** how many points the compressor scope keeps: five seconds at a point every 10 ms */
+export const SCOPE = 500
 
 export const engine = new Engine()
 // reachable from outside the page's own code, for the plugin's web check and for looking at things by hand
@@ -187,6 +248,12 @@ export const useOptions = () => useKey('options', () => engine.options)
 export const useSize = () => useKey('options', () => engine.size)
 export const useGovernor = () => useKey('options', () => engine.governor)
 export const usePaused = () => useKey('paused', () => engine.paused)
+export const usePage = () => useKey('page', () => engine.page)
+export const usePresets = () => useKey('presets', () => engine.presets)
+export const useTalk = () => useKey('talk', () => engine.talk)
+export const useNote = () => useKey('note', () => engine.note)
+export const usePractice = () => useKey('practice', () => engine.practice)
+export const useHistory = () => useKey('history', () => engine.history)
 export function useParam(id: string): { value: ParamValue | undefined; meta: ParamMeta | undefined } {
   const value = useKey('p:' + id, () => engine.values.get(id))
   return { value, meta: engine.meta.get(id) }

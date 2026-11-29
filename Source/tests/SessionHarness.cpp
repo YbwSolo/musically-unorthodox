@@ -1069,6 +1069,234 @@ int main()
             check (same.ok() && same.changes.empty(), "Commands: asking for what is already set is accepted and changes nothing");
         }
 
+        // ---- MU 2.0 build 11: larger actions as plans, MU-01's conversation, and the practice booth
+        {
+            auto& cc = vocal->commands;
+            auto req = [] (const char* json) { return juce::JSON::parse (juce::String (juce::CharPointer_UTF8 (json))); };
+            auto near = [] (float a, float b, float tol) { return std::abs (a - b) <= tol; };
+            check (cc.missingParameters().isEmpty() && cc.commandIds().size() >= 22, "Commands: every setting of every command, the new ones included, is a real control", juce::String (cc.commandIds().size()) + " commands; missing: " + cc.missingParameters().joinIntoString (", "));
+
+            // "more" and "less" are steps along the control's own travel
+            vocal->setParam (ids::rvOn, 1.0f); vocal->setParam (ids::rvMix, 20.0f);
+            auto rel = cc.plan (req (R"([{"do":"reverb.set","mix":"slightly less"},{"do":"comp.set","ratio":"more"}])"));
+            const float ratioBefore = vocal->getParam (ids::compRatio);
+            cc.apply (rel.token);
+            const bool relOk = rel.ok() && near (vocal->getParam (ids::rvMix), 15.0f, 0.2f) && vocal->getParam (ids::compRatio) > ratioBefore + 0.2f;
+            cc.undo();
+            check (relOk && ! cc.plan (req (R"([{"do":"reverb.set","mix":"purple"}])")).ok(), "Commands: \"more\" and \"less\" step a control from where it is; any other word is refused", rel.summary.joinIntoString (" | "));
+
+            // an action that changes many controls becomes one plan after the fact
+            const auto before = cc.capture();
+            const float thrWas = vocal->getParam (ids::compThreshold);
+            vocal->setParam (ids::compThreshold, -31.0f); vocal->setParam (ids::satOn, 1.0f); vocal->setParam (ids::satDrive, 9.0f);
+            auto adopted = cc.adopt (before, "A test");
+            const bool hearing = adopted.ok() && adopted.changes.size() == 3 && cc.previewing() == adopted.token && ! cc.canUndo();
+            cc.discard (adopted.token);
+            const bool putBack = near (vocal->getParam (ids::compThreshold), thrWas, 0.01f) && vocal->getParam (ids::satOn) < 0.5f && cc.previewing() == 0;
+            vocal->setParam (ids::compThreshold, -31.0f);
+            auto recorded = cc.record (before, "Preset: test");
+            const bool isUndo = recorded.ok() && cc.canUndo();
+            const auto undone = cc.undo();
+            check (hearing && putBack && isUndo && undone == "Preset: test" && near (vocal->getParam (ids::compThreshold), thrWas, 0.01f),
+                   "Commands: whatever an action changed can be adopted as an offer (kept or put back) or recorded as one step of undo", juce::String (hearing ? "offer, " : "NO offer, ") + (putBack ? "put back, " : "NOT put back, ") + undone);
+
+            // ---- the plugin's own reading of a sentence
+            using assist::Assistant; using assist::Step;
+            const auto cat = cc.catalogue();
+            auto kinds = [] (const assist::Reading& r) { juce::String k; for (auto& s : r.steps) k << (int) s.kind; return k; };
+            const auto a1 = Assistant::read ("Can you analyse my vocal and tell me what could make it sound better?", cat, false, false);
+            const auto a2 = Assistant::read ("Okay, make those changes, but keep the vocal sounding natural.", cat, true, false);
+            const auto a3 = Assistant::read ("I like it, but make it slightly warmer and reduce the reverb.", cat, false, true);
+            const bool r1 = a1.sure && a1.steps.size() == 1 && a1.steps[0].kind == Step::Kind::Analyse;
+            const bool r2 = a2.sure && a2.steps.size() == 1 && a2.steps[0].kind == Step::Kind::ApplyFindings && near (a2.steps[0].strength, 0.6f, 0.01f);
+            const bool r3 = a3.sure && a3.steps.size() == 2 && a3.steps[0].kind == Step::Kind::Keep && a3.steps[1].kind == Step::Kind::Shape && a3.steps[1].moves.size() == 2
+                            && a3.steps[1].moves[0].what == "warmth" && a3.steps[1].moves[0].dir == 1 && near (a3.steps[1].moves[0].amount, 0.5f, 0.01f)
+                            && a3.steps[1].moves[1].what == "reverb" && a3.steps[1].moves[1].dir == -1;
+            check (r1 && r2 && r3, "MU-01 reads the three sentences of the brief as: analyse; put the findings in gently; keep, then slightly warmer with less reverb", kinds (a1) + " / " + kinds (a2) + " / " + kinds (a3));
+
+            struct Case { const char* text; const char* what; int dir; };
+            const Case feel[] = { { "it's too bright", "brightness", -1 }, { "the vocal sounds muddy", "mud", -1 }, { "a lot more air please", "air", 1 }, { "too much reverb", "reverb", -1 },
+                                  { "make it drier", "reverb", -1 }, { "it is a bit harsh", "harshness", -1 }, { "can you make it wider", "width", 1 }, { "not so loud", "level", -1 },
+                                  { "more compression", "compression", 1 }, { "it sounds thin", "body", 1 }, { "less autotune", "tuning", -1 }, { "too boxy", "boxiness", -1 } };
+            int feelOk = 0; juce::String feelWrong;
+            for (auto& c : feel)
+            {
+                const auto r = Assistant::read (c.text, cat, false, false);
+                const bool good = r.sure && r.steps.size() == 1 && r.steps[0].kind == Step::Kind::Shape && r.steps[0].moves.size() == 1 && r.steps[0].moves[0].what == c.what && r.steps[0].moves[0].dir == c.dir;
+                if (good) ++feelOk; else if (feelWrong.isEmpty()) feelWrong = juce::String ("first wrong: \"") + c.text + "\"";
+            }
+            check (feelOk == (int) std::size (feel), "MU-01 reads everyday words for a change in feel, including \"too\" turning a word round", juce::String (feelOk) + " of " + juce::String ((int) std::size (feel)) + ". " + feelWrong);
+
+            const auto e1 = Assistant::read ("set the compressor ratio to 4", cat, false, false);
+            const auto e2 = Assistant::read ("turn off the echo", cat, false, false);
+            const auto e3 = Assistant::read ("undo", cat, false, false);
+            const auto e4 = Assistant::read ("what does a compressor do?", cat, false, false);
+            const auto e5 = Assistant::read ("write me a poem about my cat", cat, false, false);
+            check (e1.sure && e1.steps[0].kind == Step::Kind::Set && (double) e1.steps[0].commands[0]["ratio"] == 4.0 && e2.sure && e2.steps[0].kind == Step::Kind::Set && ! (bool) e2.steps[0].commands[0]["on"]
+                   && e3.sure && e3.steps[0].kind == Step::Kind::Undo && ! e4.sure && e4.question && ! e5.sure && e5.steps.empty(),
+                   "MU-01 reads exact settings, on and off and undo, and knows when it has not understood", juce::JSON::toString (e1.steps.empty() ? juce::var() : e1.steps[0].commands, true));
+
+            // ---- what a model writes is checked before anything is done with it
+            const auto ids2 = cc.commandIds();
+            const auto schema = juce::JSON::parse (Assistant::schema (ids2));
+            const auto m1 = Assistant::readModel (R"({"steps":[{"do":"format_disk"},{"do":"set","commands":[{"do":"shell.run","cmd":"x"},{"do":"comp.set","ratio":4}]},{"do":"shape","moves":[{"what":"everything","dir":"more","amount":"a lot"},{"what":"air","dir":"less","amount":"slightly"}]}],"say":"ok"})", ids2);
+            const auto m2 = Assistant::readModel ("Sure! Here you go: {\"steps\":[{\"do\":\"keep\"}],\"say\":\"Kept.\"} Hope that helps", ids2);
+            const auto m3 = Assistant::readModel ("not json at all", ids2);
+            check (schema.isObject() && schema["properties"]["steps"]["items"]["properties"]["commands"]["items"]["properties"]["do"]["enum"].size() == ids2.size()
+                   && m1.steps.size() == 2 && m1.steps[0].commands.size() == 1 && m1.steps[0].commands[0]["do"].toString() == "comp.set" && m1.steps[1].moves.size() == 1 && m1.steps[1].moves[0].what == "air"
+                   && m2.steps.size() == 1 && m2.steps[0].kind == Step::Kind::Keep && ! m3.sure,
+                   "MU-01: from a model's reply only steps, shapes and commands on the lists survive; the schema names exactly the real commands");
+
+            // ---- the conversation of the brief, end to end, on the vocal that is playing
+            auto& mu01 = vocal->getAssistant();
+            mu01.clear();
+            vocal->setParam (ids::rvOn, 1.0f); vocal->setParam (ids::rvMix, 24.0f);
+            const auto start = cc.capture();
+            const int undoDepthBefore = cc.canUndo() ? 1 : 0;
+            mu01.say ("Can you analyse my vocal and tell me what could make it sound better?");
+            const bool listening = mu01.busy();
+            for (int i = 0; i < 12 && mu01.busy(); ++i) { runSeconds (1.0); mu01.tick(); }
+            const bool found = mu01.hasFindings();
+            const auto findingsTurn = mu01.turns().back();
+            check (listening && ! mu01.busy() && ! findingsTurn.you && findingsTurn.text.isNotEmpty() && cc.capture() == start, "MU-01, asked to analyse: listens to the track, reports what was measured, and changes nothing",
+                   juce::String (found ? "findings: " : "no findings: ") + findingsTurn.text.substring (0, 90) + " | " + findingsTurn.lines.joinIntoString (" | ").substring (0, 160));
+
+            if (! found)
+            {
+                // nothing stood out on this stem: give the conversation something to work with so the rest is still exercised
+                mu01.say ("make it warmer");
+            }
+            else mu01.say ("Okay, make those changes, but keep the vocal sounding natural.");
+            const int firstOffer = mu01.offer();
+            const auto afterFirst = cc.capture();
+            const bool offered = firstOffer != 0 && afterFirst != start && cc.previewing() == firstOffer && ! mu01.turns().back().lines.isEmpty();
+            mu01.compare (false);
+            const bool comparedBack = cc.capture() == start;
+            mu01.compare (true);
+            const bool comparedOn = cc.capture() == afterFirst;
+            check (offered && comparedBack && comparedOn, "MU-01, told to make the changes: they are put in to be heard, listed exactly, and can be compared with how it was",
+                   mu01.turns().back().text.substring (0, 80) + " | " + mu01.turns().back().lines.joinIntoString (" | ").substring (0, 200));
+
+            const float rvBefore = vocal->getParam (ids::rvMix);
+            mu01.say ("I like it, but make it slightly warmer and reduce the reverb.");
+            const int secondOffer = mu01.offer();
+            const auto afterSecond = cc.capture();
+            const bool keptFirst = cc.canUndo() && secondOffer != 0 && secondOffer != firstOffer;
+            const bool built = vocal->getParam (ids::rvMix) < rvBefore - 1.0f && afterSecond != afterFirst;
+            mu01.putBack();
+            const bool backToFirst = cc.capture() == afterFirst && mu01.offer() == 0;
+            check (keptFirst && built && backToFirst, "MU-01, told \"I like it, but slightly warmer and less reverb\": keeps the first change, adds the new one on top, and putting that back returns to the first",
+                   "reverb " + juce::String (rvBefore, 1) + " to " + juce::String (vocal->getParam (ids::rvMix), 1) + " after put back; " + mu01.turns()[mu01.turns().size() - 1].lines.joinIntoString (" | ").substring (0, 160));
+
+            // a second request on top of an open offer adds to it, and one put-back takes both away
+            mu01.say ("brighter");
+            const auto oneMove = cc.capture();
+            mu01.say ("and a bit more compression");
+            const bool stacked = mu01.offer() != 0 && cc.capture() != oneMove;
+            mu01.putBack();
+            check (stacked && cc.capture() == afterFirst, "MU-01: a request on top of an open offer adds to it, and putting it back undoes all of it together");
+            mu01.say ("undo");
+            check (cc.capture() == start, "MU-01: \"undo\" takes back the change that was kept, leaving the track as it was before the conversation", mu01.turns().back().text.substring (0, 120));
+            juce::ignoreUnused (undoDepthBefore);
+
+            // ---- with a language model: it reads what the plugin did not follow, and is held to the same lists
+            const auto address = juce::SystemStats::getEnvironmentVariable ("MU_TEST_AI_URL", {});
+            if (address.isNotEmpty())
+            {
+                auto& ai = vocal->getAI();
+                ai.setAddressForTesting (address);
+                ai.refresh();
+                for (int i = 0; i < 200 && ! ai.getStatus().available; ++i) juce::Thread::sleep (20);
+                juce::Thread::sleep (60);
+                auto converse = [&] (const char* text)
+                {
+                    mu01.say (text);
+                    for (int i = 0; i < 400 && mu01.busy(); ++i) { juce::Thread::sleep (20); mu01.tick(); }
+                    return mu01.turns().back();
+                };
+                const auto t1 = converse ("give it that expensive sheen");
+                const bool modelShaped = t1.model && mu01.offer() != 0 && t1.lines.size() >= 1;
+                mu01.putBack();
+                const auto beforeBad = cc.capture();
+                const auto t2 = converse ("do the zebra thing to it");
+                const bool refused = cc.capture() == beforeBad && mu01.offer() == 0 && t2.text.contains ("must be between");
+                const auto t3 = converse ("hack the plugin");
+                const bool dropped = cc.capture() == beforeBad && mu01.offer() == 0;
+                const auto t4 = converse ("what is the schema like");
+                check (ai.getStatus().available && modelShaped && refused && dropped && t4.model && t4.text.startsWith ("schema had"),
+                       "MU-01 with a language model: its reading becomes an offer; an out-of-range value is refused with the reason; steps and commands not on the lists do nothing",
+                       t1.text.substring (0, 50) + " | " + t2.text.substring (0, 90) + " | " + t3.text.substring (0, 40) + " | " + t4.text);
+                check (mu01.prompt().contains ("SETTINGS NOW") && mu01.prompt().contains ("THIS TRACK") && mu01.prompt().length() < 9000, "MU-01's prompt carries the commands, the settings as they are and the track's measurements, and fits the model's window",
+                       juce::String (mu01.prompt().length()) + " characters");
+                ai.setAddressForTesting ("http://127.0.0.1:9");
+                ai.refresh();
+                for (int i = 0; i < 200 && ai.getStatus().available; ++i) juce::Thread::sleep (20);
+            }
+            mu01.clear();
+
+            // ---- the practice booth: a lesson's own sound and tools, apart from the mix
+            auto& booth = vocal->getBooth();
+            const auto mixBefore = cc.capture();
+            const bool armed = booth.arm() && booth.loadExample ("drums");
+            learn::BoothSettings bs; bs.tool = 1; bs.threshold = -30.0f; bs.ratio = 6.0f; bs.attackMs = 0.1f; bs.releaseMs = 80.0f;
+            booth.setSettings (bs);
+            const auto squeezed = booth.picture();
+            bs.attackMs = 40.0f; booth.setSettings (bs);
+            const auto slow = booth.picture();             // a slow attack lets the front of each hit through: the peaks stand further above the average, not nearer
+            bs.attackMs = 0.1f; bs.threshold = 0.0f; bs.ratio = 1.0f; booth.setSettings (bs);
+            const auto open = booth.picture();
+            check (armed && squeezed.before.size() == squeezed.after.size() && squeezed.before.size() >= 400 && squeezed.maxReductionDb > 6.0f && squeezed.spreadAfterDb < squeezed.spreadBeforeDb - 3.0f
+                   && slow.spreadAfterDb > squeezed.spreadAfterDb + 1.5f && open.maxReductionDb < 0.5f && std::abs (open.peakAfterDb - open.peakBeforeDb) < 0.3f,
+                   "Practice booth: the picture of a compressor lesson is the compressor's own output (a fast attack brings the loud hits down towards the rest, a slow one lets their fronts through, a ratio of 1 does nothing)",
+                   "max reduction " + juce::String (squeezed.maxReductionDb, 1) + " dB; loudest hits stand " + juce::String (squeezed.spreadBeforeDb, 1) + " dB above the ordinary before, " + juce::String (squeezed.spreadAfterDb, 1) + " dB with a fast attack, "
+                       + juce::String (slow.spreadAfterDb, 1) + " dB with a slow one; open: " + juce::String (open.maxReductionDb, 2) + " dB");
+
+            booth.loadExample ("noise", 2300.0f);
+            bs = {}; bs.tool = 2; bs.eqType = (int) EQType::Bell; bs.eqFreq = 2300.0f; bs.eqGain = 0.0f; bs.eqQ = 6.0f;
+            booth.setSettings (bs);
+            const auto ringing = booth.picture();
+            int peakAt = 0; for (int i = 0; i < (int) ringing.spectrumDb.size(); ++i) if (ringing.spectrumDb[(size_t) i] > ringing.spectrumDb[(size_t) peakAt]) peakAt = i;
+            const float peakHz = 20.0f * std::pow (1000.0f, (float) peakAt / 95.0f);
+            bs.eqGain = -15.0f; booth.setSettings (bs);
+            const auto cut = booth.picture();
+            check (ringing.spectrumDb.size() == 96 && std::abs (std::log2 (peakHz / 2300.0f)) < 0.2f && cut.spectrumDb[(size_t) peakAt] < ringing.spectrumDb[(size_t) peakAt] - 10.0f && cut.curveDb[(size_t) peakAt] < -10.0f,
+                   "Practice booth: the hidden ring shows in the measured spectrum where it was put, and cutting there takes it out", "ring found at " + juce::String (peakHz, 0) + " Hz; " + juce::String (ringing.spectrumDb[(size_t) peakAt], 1) + " to " + juce::String (cut.spectrumDb[(size_t) peakAt], 1) + " dB");
+
+            booth.loadExample ("clap");
+            bs = {}; bs.tool = 3; bs.rvType = 0; bs.rvDecay = 0.6f; bs.rvMix = 0.4f;
+            booth.setSettings (bs);
+            const auto small = booth.picture();
+            bs.rvType = 2; bs.rvDecay = 2.4f; booth.setSettings (bs);
+            const auto t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto large = booth.picture();
+            const double pictureMs = juce::Time::getMillisecondCounterHiRes() - t0;
+            check (small.rt60 > 0.3f && small.rt60 < 1.0f && large.rt60 > 1.6f && large.rt60 < 3.4f && large.decayDb.size() >= 300,
+                   "Practice booth: the reverb lesson's decay picture is measured from the reverb itself and follows the decay that is set", "0.6 s set: " + juce::String (small.rt60, 2) + " s measured; 2.4 s set: " + juce::String (large.rt60, 2) + " s; picture in " + juce::String (pictureMs, 0) + " ms");
+
+            // playing: the booth replaces the output, the mix's own settings are untouched, and a bounce never contains it
+            booth.loadExample ("noise", 1000.0f);
+            bs = {}; bs.tool = 1; bs.threshold = -10.0f; booth.setSettings (bs);
+            const float gainWas = vocalGain; vocalGain = 0.0f;
+            const auto settingsBeforePlay = cc.capture();
+            runSeconds (3.0);
+            const float silentTrack = v.getMagnitude (0, block);
+            booth.play (true);
+            runSeconds (1.2);
+            const float withBooth = v.getMagnitude (0, block), head = booth.playhead();
+            vocal->setNonRealtime (true);
+            runSeconds (0.5);
+            const float inBounce = v.getMagnitude (0, block);
+            vocal->setNonRealtime (false);
+            booth.play (false);
+            runSeconds (0.3);
+            const float afterStop = v.getMagnitude (0, block);
+            booth.release();
+            vocalGain = gainWas;
+            check (withBooth > 0.02f && withBooth > silentTrack * 10.0f && inBounce < withBooth * 0.1f && afterStop < withBooth * 0.1f && head > 0.0f && ! booth.isArmed() && cc.capture() == settingsBeforePlay && cc.capture() == mixBefore,
+                   "Practice booth: it plays in place of the track, never in a bounce, none of the mix's settings move, and closing the lesson gives its memory back",
+                   "track " + juce::String (silentTrack, 4) + ", booth playing " + juce::String (withBooth, 3) + ", in a bounce " + juce::String (inBounce, 4) + ", after stop " + juce::String (afterStop, 4));
+        }
+
         vocal->clearGraph();
         vocal->setParam (ids::tuneMode, 0.0f); vocal->setParam (ids::tuneOn, 0.0f);
 

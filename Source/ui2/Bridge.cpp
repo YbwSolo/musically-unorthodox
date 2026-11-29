@@ -243,6 +243,83 @@ bool Bridge::handle (const juce::var& message)
         return true;
     }
 
+    if (op == "view")
+    {
+        // which page is showing, so only what that page draws is sent
+        static const juce::StringArray pages { "overview", "eq", "dynamics", "tone", "tune", "fx", "master", "presets", "learn", "setup" };
+        const auto page = message["page"].toString();
+        if (! pages.contains (page)) return refuse (op, "unknown page");
+        if (page != view) { view = page; dynPrimed = false; lastEqHash = 0; }
+        if (view != "learn" && proc.getBooth().isPlaying()) proc.getBooth().play (false);      // a lesson's sound never follows you to another page
+        return true;
+    }
+
+    if (op == "action")
+    {
+        // The buttons that work something out and set it, as on the classic pages. Each is one step of undo.
+        const auto name = message["name"].toString();
+        const auto before = proc.commands.capture();
+        juce::String text, title;
+        if (name == "comp.auto")        { text = proc.autoCompressor(); title = "Compressor set for this track"; }
+        else if (name == "key.find")    { text = proc.findKey();        title = "Key found"; }
+        else if (name == "reverb.fit")  { text = proc.fitReverb();      title = "Reverb fitted to this track"; }
+        else if (name == "tone.fit")    { text = proc.fitTone();        title = "EQ fitted to this voice"; }
+        else if (name == "eq.reset")    { proc.resetEQ(); text = "The EQ is flat again."; title = "EQ reset"; }
+        else return refuse (op, "unknown action");
+        if (title.isNotEmpty()) proc.commands.record (before, title);
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("name", name); o->setProperty ("text", text);
+        if (message.hasProperty ("ref")) o->setProperty ("ref", message["ref"]);
+        if (emit) emit (ev::note, juce::var (o));
+        return true;
+    }
+
+    if (op == "presets") return handlePresets (message);
+    if (op == "practice") return handlePractice (message);
+
+    if (op == "assistant")
+    {
+        auto& mu01 = proc.getAssistant();
+        const auto action = message["action"].toString();
+        if (action == "say")
+        {
+            if (! message["text"].isString()) return refuse (op, "say needs text");
+            mu01.say (message["text"].toString());
+        }
+        else if (action == "keep") mu01.keep();
+        else if (action == "putBack") mu01.putBack();
+        else if (action == "compare") mu01.compare ((bool) message["on"]);
+        else if (action == "clear") mu01.clear();
+        else if (action == "context") mu01.setContext (message["text"].toString().substring (0, 600));
+        else if (action != "status") return refuse (op, "unknown assistant action");
+        talkVersion = mu01.version();
+        if (emit) emit (ev::assistant, mu01.state());
+        return true;
+    }
+
+    if (op == "tutor")
+    {
+        // the language model MU-01 thinks with: the same install, cancel and remove the classic Settings panel has
+        const auto action = message["action"].toString();
+        if (action == "install") proc.getAI().installBuiltIn();
+        else if (action == "cancel") proc.getAI().cancelInstall();
+        else if (action == "remove") proc.getAI().removeBuiltIn();
+        else if (action == "refresh") proc.getAI().refresh();
+        else return refuse (op, "unknown tutor action");
+        lastState.clear();
+        return true;
+    }
+
+    if (op == "engine")
+    {
+        // which generation of the sound engine this instance runs. Old songs open on the one they were saved with;
+        // this is the switch that moves one, and it is one step of nothing: it can simply be switched back.
+        if (! isNumber (message["value"])) return refuse (op, "engine needs a value");
+        proc.setEngineVersion ((int) message["value"]);
+        lastState.clear();
+        return true;
+    }
+
     if (op == "update")
     {
         // the same two things the classic interface's buttons do; the updater itself decides what is allowed
@@ -307,16 +384,38 @@ void Bridge::tick (double dt)
     sinceFrame += dt;
     if (sinceFrame >= 1.0 / (double) frameHz) { sinceFrame = std::fmod (sinceFrame, 1.0 / (double) frameHz); ++sentFrames; emit (ev::frame, buildFrame()); }
 
+    const bool showsEq = view == "overview" || view == "eq";
     sinceSpec += dt;
-    if (sinceSpec >= 1.0 / 15.0) { sinceSpec = 0.0; emit (ev::spec, buildSpec()); }
+    if (showsEq && sinceSpec >= 1.0 / 15.0) { sinceSpec = 0.0; emit (ev::spec, buildSpec()); }
 
     sinceEq += dt;
-    if (sinceEq >= 1.0 / 30.0)
+    if (showsEq && sinceEq >= 1.0 / 30.0)
     {
         sinceEq = 0.0;
         juce::uint64 hash = 0;
         auto eq = buildEq (&hash);
         if (hash != lastEqHash) { lastEqHash = hash; emit (ev::eq, eq); }
+    }
+
+    if (view == "dynamics")
+    {
+        sinceDyn += dt;
+        if (sinceDyn >= 1.0 / 30.0) { sinceDyn = 0.0; sendDyn(); }
+    }
+
+    auto& mu01 = proc.getAssistant();
+    mu01.tick();
+    sinceTalk += dt;
+    if (mu01.version() != talkVersion || (mu01.busy() && sinceTalk >= 0.25))
+    {
+        sinceTalk = 0.0; talkVersion = mu01.version();
+        emit (ev::assistant, mu01.state());
+    }
+
+    if (view == "learn" && proc.getBooth().isArmed())
+    {
+        sincePractice += dt;
+        if (sincePractice >= 1.0 / 20.0) { sincePractice = 0.0; emit (ev::practice, buildPractice (false)); }
     }
 
     sinceState += dt;
@@ -440,6 +539,164 @@ juce::var Bridge::buildSpec() const
     return object ({ { "pre", gather (proc.getPreSpectrum()) }, { "post", gather (proc.getSpectrum()) } });
 }
 
+void Bridge::sendDyn()
+{
+    // the compressor writes a point every 10 ms; send the ones that are new (all that fit on the scope, the first time)
+    const auto& comp = proc.getCompressor();
+    const auto& levels = comp.levelHistory();
+    const auto& reductions = comp.reductionHistory();
+    const unsigned int total = levels.pushed();
+    int fresh = dynPrimed ? (int) juce::jmin ((unsigned int) 64, total - dynSeen) : juce::jmin (300, Compressor::kHistory - 2);
+    dynSeen = total; dynPrimed = true;
+    juce::Array<juce::var> lv, gr;
+    for (int age = fresh - 1; age >= 0; --age)
+    {
+        lv.add (std::round ((double) juce::jlimit (-100.0f, 12.0f, levels.get (age)) * 10.0) / 10.0);
+        gr.add (std::round ((double) std::abs (reductions.get (age)) * 10.0) / 10.0);
+    }
+    emit (ev::dyn, object ({ { "lv", lv }, { "gr", gr },
+                             { "in", r2 (comp.getInputDb()) }, { "out", r2 (comp.getOutputDb()) },
+                             { "comp", r2 (std::abs (comp.getGainReductionDb())) },
+                             { "gate", r2 (std::abs (proc.getGate().getGainReductionDb())) },
+                             { "ds", r2 (std::abs (proc.getDeEsser().getGainReductionDb())) },
+                             { "ess", r2 (proc.getDeEsser().getLoudestEssDb()) } }));
+}
+
+juce::var Bridge::buildPresets() const
+{
+    juce::Array<juce::var> chains, sounds, tools, mine;
+    const auto& cp = chainPresets();
+    for (int i = 0; i < (int) cp.size(); ++i)
+        chains.add (object ({ { "i", i }, { "category", cp[(size_t) i].category }, { "name", cp[(size_t) i].name }, { "about", cp[(size_t) i].blurb }, { "role", roleNames()[(int) cp[(size_t) i].role] } }));
+    const auto& sp = soundPresets();
+    for (int i = 0; i < (int) sp.size(); ++i) sounds.add (object ({ { "i", i }, { "name", sp[(size_t) i].name }, { "about", sp[(size_t) i].blurb } }));
+    std::vector<FxModule> modules { tuneModule() };
+    for (auto& m : fxModules()) modules.push_back (m);
+    juce::StringArray scopes { "chain" };
+    for (auto& m : modules)
+    {
+        scopes.add (m.id);
+        juce::Array<juce::var> list;
+        for (int i : modulePresetsFor (m.id)) list.add (object ({ { "i", i }, { "name", modulePresets()[(size_t) i].name }, { "about", modulePresets()[(size_t) i].blurb } }));
+        tools.add (object ({ { "id", m.id }, { "name", m.name }, { "about", m.blurb }, { "loaded", proc.getModulePresetName (m.id) }, { "presets", list } }));
+    }
+    for (auto& scope : scopes)
+        for (auto& u : UserPresets::list (scope))
+            mine.add (object ({ { "scope", scope }, { "name", u.name }, { "about", u.note } }));
+    return object ({ { "chains", chains }, { "sounds", sounds }, { "tools", tools }, { "mine", mine },
+                     { "loaded", proc.scopePresetName ("chain") }, { "edited", proc.presetEdited ("chain") }, { "sound", proc.getSoundName() } });
+}
+
+bool Bridge::handlePresets (const juce::var& message)
+{
+    const auto action = message["action"].toString();
+    const auto kind = message["kind"].toString();
+    const auto scope = message["scope"].isString() ? message["scope"].toString() : juce::String ("chain");
+    const auto name = message["name"].toString().substring (0, 80);
+    juce::String text;
+    bool ok = true;
+    auto index = [&message] (int count) { return isNumber (message["index"]) && (int) message["index"] >= 0 && (int) message["index"] < count ? (int) message["index"] : -1; };
+
+    if (action == "list") {}
+    else if (action == "apply")
+    {
+        // loading a preset is one step of undo, like anything else that changes many controls at once
+        const auto before = proc.commands.capture();
+        juce::String title;
+        if (kind == "chain")       { const int i = index ((int) chainPresets().size());  if (i < 0) return refuse ("presets", "no such preset"); text = proc.applyChainPreset (i);  title = "Preset: " + chainPresets()[(size_t) i].name; }
+        else if (kind == "sound")  { const int i = index ((int) soundPresets().size());  if (i < 0) return refuse ("presets", "no such sound");  text = proc.applySound (i);        title = "Sound: " + soundPresets()[(size_t) i].name; }
+        else if (kind == "tool")   { const int i = index ((int) modulePresets().size()); if (i < 0) return refuse ("presets", "no such preset"); text = proc.applyModulePreset (i); title = "Preset: " + modulePresets()[(size_t) i].name; }
+        else if (kind == "mine")   { text = proc.loadUserPreset (scope, name); title = "Preset: " + name; }
+        else return refuse ("presets", "unknown kind of preset");
+        proc.commands.record (before, title);
+    }
+    else if (action == "save")   text = proc.saveUserPreset (scope, name, (bool) message["replace"], &ok);
+    else if (action == "delete") text = proc.deleteUserPreset (scope, name);
+    else if (action == "rename") text = proc.renameUserPreset (scope, name, message["to"].toString().substring (0, 80));
+    else return refuse ("presets", "unknown presets action");
+
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("action", action); o->setProperty ("ok", ok); o->setProperty ("text", text);
+    if (message.hasProperty ("ref")) o->setProperty ("ref", message["ref"]);
+    o->setProperty ("list", buildPresets());
+    if (emit) emit (ev::presets, juce::var (o));
+    lastState.clear();
+    return true;
+}
+
+juce::var Bridge::buildPractice (bool withPicture) const
+{
+    auto& booth = proc.getBooth();
+    const auto s = booth.getSettings();
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("armed", booth.isArmed());
+    o->setProperty ("playing", booth.isPlaying());
+    o->setProperty ("source", booth.source());
+    o->setProperty ("head", r2 (booth.playhead() * 100.0) / 100.0);
+    o->setProperty ("gr", r2 (booth.reductionDb()));
+    o->setProperty ("capture", r2 (booth.captureProgress()));
+    o->setProperty ("captured", booth.captureDone());
+    o->setProperty ("seconds", booth.sampleRate() > 0.0 ? r2 ((double) booth.loopSamples() / booth.sampleRate()) : 0.0);
+    if (! withPicture) return o;
+
+    o->setProperty ("peakDb", r2 (booth.loopPeakDb()));
+    o->setProperty ("settings", object ({ { "tool", s.tool }, { "bypass", s.bypass }, { "threshold", s.threshold }, { "ratio", s.ratio }, { "attack", s.attackMs }, { "release", s.releaseMs }, { "makeup", s.makeupDb },
+                                          { "eqType", s.eqType }, { "eqFreq", s.eqFreq }, { "eqGain", s.eqGain }, { "eqQ", s.eqQ }, { "eqSolo", s.eqSolo },
+                                          { "rvType", s.rvType }, { "rvDecay", s.rvDecay }, { "rvMix", s.rvMix }, { "rvPre", s.rvPreMs }, { "rvSize", s.rvSize } }));
+    const auto pic = booth.picture();
+    auto list = [] (const std::vector<float>& v, double scale) { juce::Array<juce::var> a; for (float x : v) a.add (std::round ((double) x * scale) / scale); return a; };
+    o->setProperty ("picture", object ({ { "before", list (pic.before, 1000.0) }, { "after", list (pic.after, 1000.0) }, { "reduction", list (pic.reductionDb, 10.0) },
+                                         { "curve", list (pic.curveDb, 10.0) }, { "spectrum", list (pic.spectrumDb, 10.0) }, { "decay", list (pic.decayDb, 10.0) },
+                                         { "tailSeconds", r2 (pic.tailSeconds) }, { "rt60", r2 (pic.rt60) },
+                                         { "maxReduction", r2 (pic.maxReductionDb) }, { "avgReduction", r2 (pic.averageReductionDb) },
+                                         { "peakBefore", r2 (pic.peakBeforeDb) }, { "peakAfter", r2 (pic.peakAfterDb) },
+                                         { "loudBefore", r2 (pic.loudBeforeDb) }, { "loudAfter", r2 (pic.loudAfterDb) },
+                                         { "crestBefore", r2 (pic.crestBeforeDb) }, { "crestAfter", r2 (pic.crestAfterDb) },
+                                         { "spreadBefore", r2 (pic.spreadBeforeDb) }, { "spreadAfter", r2 (pic.spreadAfterDb) } }));
+    return o;
+}
+
+bool Bridge::handlePractice (const juce::var& message)
+{
+    auto& booth = proc.getBooth();
+    const auto action = message["action"].toString();
+    bool picture = true;
+    if (action == "open")
+    {
+        if (! booth.arm()) return refuse ("practice", "the audio engine has not started yet");
+    }
+    else if (action == "close") { booth.play (false); booth.release(); picture = false; }
+    else if (! booth.isArmed()) return refuse ("practice", "the practice booth is not open");
+    else if (action == "example")
+    {
+        static const juce::StringArray names { "drums", "voice", "noise", "clap" };
+        const auto name = message["name"].toString();
+        if (! names.contains (name)) return refuse ("practice", "unknown example");
+        booth.loadExample (name, isNumber (message["ring"]) ? juce::jlimit (0.0f, 12000.0f, (float) (double) message["ring"]) : 0.0f);
+    }
+    else if (action == "capture") { booth.startCapture(); picture = false; }
+    else if (action == "play") { booth.play ((bool) message["on"]); picture = false; }
+    else if (action == "set")
+    {
+        // the booth's own settings: none of these is a parameter of the plugin, and nothing here can reach one
+        auto s = booth.getSettings();
+        auto num = [&message] (const char* key, float& into) { if (isNumber (message[key]) && std::isfinite ((double) message[key])) into = (float) (double) message[key]; };
+        auto whole = [&message] (const char* key, int& into) { if (isNumber (message[key])) into = (int) message[key]; };
+        auto flag = [&message] (const char* key, bool& into) { if (message[key].isBool()) into = (bool) message[key]; };
+        whole ("tool", s.tool); flag ("bypass", s.bypass);
+        num ("threshold", s.threshold); num ("ratio", s.ratio); num ("attack", s.attackMs); num ("release", s.releaseMs); num ("makeup", s.makeupDb);
+        whole ("eqType", s.eqType); num ("eqFreq", s.eqFreq); num ("eqGain", s.eqGain); num ("eqQ", s.eqQ); flag ("eqSolo", s.eqSolo);
+        whole ("rvType", s.rvType); num ("rvDecay", s.rvDecay); num ("rvMix", s.rvMix); num ("rvPre", s.rvPreMs); num ("rvSize", s.rvSize);
+        booth.setSettings (s);
+        picture = ! (message["picture"].isBool() && ! (bool) message["picture"]);
+    }
+    else if (action != "picture") return refuse ("practice", "unknown practice action");
+    auto state = buildPractice (picture);
+    if (message.hasProperty ("ref")) state.getDynamicObject()->setProperty ("ref", message["ref"]);
+    if (emit) emit (ev::practice, state);
+    return true;
+}
+
 juce::var Bridge::buildState() const
 {
     const auto ai = proc.getAI().getStatus();
@@ -466,6 +723,12 @@ juce::var Bridge::buildState() const
                               { "message", proc.getUpdater().getState().message },
                               { "notes", proc.getUpdater().getState().latest.notes.substring (0, 1200) },
                               { "percent", juce::roundToInt (proc.getUpdater().getState().progress * 100.0f) } }) },
+        { "engine", proc.getEngineVersion() },
+        { "engineNewest", kEngineNewest },
+        { "tutor", object ({ { "setup", (int) ai.setup }, { "model", ai.model }, { "progress", juce::roundToInt (ai.progress * 100.0f) }, { "message", ai.setupMessage },
+                             { "offer", ai.offerName }, { "offerMb", (int) (ai.offerBytes / 1000000) }, { "builtIn", ai.builtIn } }) },
+        { "edited", proc.presetEdited ("chain") },
+        { "canUndo", proc.commands.canUndo() }, { "canRedo", proc.commands.canRedo() },
         { "track", proc.getDisplayName() },
         { "instances", proc.getBus().getNumInstances() } });
 }

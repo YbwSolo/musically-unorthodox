@@ -70,7 +70,7 @@ try {
     return { switches: document.querySelectorAll('.switch').length, knobs: document.querySelectorAll('.knob').length, inside: inside('.switch') && inside('.knob') && inside('.meters'),
              flowing: [...document.querySelectorAll('canvas')].filter((c) => getComputedStyle(c).position !== 'absolute').length }
   })
-  check('four switches, four knobs and the meters are inside the window', layout.switches === 4 && layout.knobs === 4 && layout.inside)
+  check('the Overview page: four switches, five knobs and the meters are inside the window', layout.switches === 4 && layout.knobs === 5 && layout.inside, `${layout.switches} switches, ${layout.knobs} knobs`)
   check('no canvas takes part in layout', layout.flowing === 0, `${layout.flowing} in the flow`)
   check('the robot says what it is doing', (await page.$eval('.bay-line', (e) => e.textContent)).includes('96 BPM'))
   await page.screenshot({ path: join(out, 'playing.png') })
@@ -126,26 +126,96 @@ try {
   await page.waitForSelector('.diag[data-webgl="ok"]', { timeout: 20000 }).catch(() => {})
   check('the 3D view comes back', (await diag(page)).webgl === 'ok')
 
-  // ---- asking MU-01: a typed request becomes a plan in words, nothing changes until it is kept, and it can be undone
+  // ---- talking to MU-01: the line opens into the conversation; a change is an offer until it is kept; Undo takes it back
   {
-    const ratioText = () => page.$$eval('.control', (els) => els.find((e) => e.querySelector('.legend')?.textContent === 'Ratio')?.querySelector('.lcd')?.textContent ?? '')
-    const before = await ratioText()
-    await page.type('.ask-input', 'compressor ratio 6'); await page.keyboard.press('Enter')
-    await page.waitForSelector('.ask-plan li', { timeout: 5000 }).catch(() => {})
-    const planned = await page.$$eval('.ask-plan li', (e) => e.map((x) => x.textContent))
-    const untouched = (await ratioText()) === before
-    await page.$$eval('.ask-keys button', (b) => b.find((x) => x.textContent === 'Keep')?.click()); await sleep(400)
-    const kept = await ratioText()
-    await page.$$eval('.ask-line button', (b) => b.find((x) => x.textContent === 'Undo')?.click()); await sleep(400)
-    const undone = await ratioText()
-    check('a typed request becomes a plan, changes nothing until kept, and can be undone', planned.length === 1 && untouched && kept.startsWith('6') && undone === before, `${planned[0] ?? 'no plan'}; kept ${kept}; undone ${undone}`)
-    await page.type('.ask-input', 'compressor ratio 900'); await page.keyboard.press('Enter'); await sleep(500)
-    const refused = await page.$eval('.ask-reply', (e) => e.textContent).catch(() => '')
-    check('a value outside the range is refused with the reason', refused.includes('between') && (await ratioText()) === before, refused)
-    // empty the line the same way on every system (the select-all key differs between Mac and the rest)
-    await page.$eval('.ask-input', (el) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ''); el.dispatchEvent(new Event('input', { bubbles: true })) })
-    await page.type('.ask-input', 'make it a hit'); await page.keyboard.press('Enter'); await sleep(500)
-    check('what is not understood is said, not guessed', (await page.$eval('.ask-reply', (e) => e.textContent).catch(() => '')).includes('I did not catch'))
+    const reverb = () => page.$$eval('.control', (els) => els.find((e) => e.querySelector('.legend')?.textContent === 'Reverb')?.querySelector('.lcd')?.textContent ?? '')
+    const before = await reverb()
+    await page.type('.talk .ask-input', 'less reverb please'); await page.keyboard.press('Enter')
+    await page.waitForSelector('.turn-mu .ask-keys', { timeout: 5000 }).catch(() => {})
+    const lines = await page.$$eval('.turn-mu ul li', (e) => e.map((x) => x.textContent))
+    const heard = await reverb()
+    await page.$$eval('.turn-mu .ask-keys button', (b) => b.find((x) => x.textContent === 'Hear it without')?.click()); await sleep(300)
+    const compared = await reverb()
+    await page.$$eval('.turn-mu .ask-keys button', (b) => b.find((x) => x.textContent === 'Keep')?.click()); await sleep(400)
+    const kept = await reverb()
+    const mark = await page.$$eval('.turn-mark', (e) => e.map((x) => x.textContent).join(' '))
+    await page.$$eval('.top-controls button', (b) => b.find((x) => x.textContent === 'Undo')?.click()); await sleep(400)
+    const undone = await reverb()
+    check('a sentence to MU-01 becomes an offer that is heard at once, can be compared, is kept, and Undo takes it back',
+      lines.length >= 1 && heard !== before && compared === before && kept === heard && mark.includes('Kept') && undone === before, `${lines[0] ?? 'no offer'}; ${before} -> ${heard} -> (without) ${compared} -> kept ${kept} -> undone ${undone}`)
+    await page.type('.talk .ask-input', 'write me a poem'); await page.keyboard.press('Enter'); await sleep(500)
+    const said = await page.$$eval('.turn-mu p', (e) => e[e.length - 1]?.textContent ?? '')
+    check('what MU-01 does not follow he says, and changes nothing', said.includes('did not follow') && (await reverb()) === before, said.slice(0, 60))
+    await page.click('.talk-toggle'); await sleep(200)
+    check('the conversation folds away to one line showing his last reply', !(await page.$('.talk-log')) && (await page.$eval('.talk-last', (e) => e.textContent)).includes('did not follow'))
+  }
+
+  // ---- every page opens, has controls, and nothing on it falls outside the window
+  {
+    const go = async (name) => { await page.$$eval('.nav-key', (keys, n) => keys.find((k) => k.textContent === n)?.click(), name); await sleep(450) }
+    const measure = () => page.evaluate(() => {
+      // a long tool or a long shelf scrolls inside its own panel: what is inside one is judged by the panel, which must itself be in the window
+      const all = [...document.querySelectorAll('.stage .knob, .stage .switch, .stage .plate-button, .stage .rail-key, .stage canvas, .stage .cart, .stage .module-body, .stage .shelf')]
+      const rects = all.filter((e) => !e.parentElement.closest('.module-stage .module-body, .shelf')).map((e) => e.getBoundingClientRect())
+      const stage = document.querySelector('.stage').getBoundingClientRect()
+      return { page: document.querySelector('.unit').dataset.page, things: rects.length, zero: rects.filter((r) => r.width < 4 || r.height < 4).length,
+               out: rects.filter((r) => r.bottom > innerHeight + 1 || r.right > innerWidth + 1).length, wide: rects.filter((r) => r.right > stage.right + 2).length,
+               flowing: [...document.querySelectorAll('canvas')].filter((c) => getComputedStyle(c).position !== 'absolute').length }
+    })
+    const wrong = []
+    for (const name of ['EQ', 'Dynamics', 'Tone', 'Tune', 'FX', 'Master', 'Presets', 'Learn', 'Setup']) {
+      await go(name)
+      const m = await measure()
+      if (m.page !== name.toLowerCase() || m.things < 3 || m.zero || m.out || m.wide || m.flowing) wrong.push(`${name}: ${JSON.stringify(m)}`)
+      await page.screenshot({ path: join(out, `page-${name.toLowerCase()}.png`) })
+    }
+    check('all ten pages open, each with its controls inside the window and inside its own area', wrong.length === 0, wrong.join(' | '))
+
+    // Dynamics: the scope is the threshold's handle; Auto set says what it did and is a step of undo
+    await go('Dynamics')
+    const thr = () => page.$$eval('.module-comp .control', (els) => els.find((e) => e.querySelector('.legend')?.textContent === 'Threshold')?.querySelector('.lcd')?.textContent ?? '')
+    const t0 = await thr()
+    const scope = await (await page.$('.dyn-scope canvas')).boundingBox()
+    await page.mouse.move(scope.x + scope.width / 2, scope.y + scope.height * 0.3); await page.mouse.down(); await page.mouse.move(scope.x + scope.width / 2, scope.y + scope.height * 0.7, { steps: 6 }); await page.mouse.up(); await sleep(250)
+    const t1 = await thr()
+    await page.$$eval('.module-comp .plate-button', (b) => b.find((x) => x.textContent === 'Auto set')?.click()); await sleep(400)
+    const note = await page.$eval('.module-note', (e) => e.textContent).catch(() => '')
+    check('Dynamics: dragging on the scope moves the threshold, and Auto set says what it set', t0 !== t1 && parseFloat(t1) < parseFloat(t0) && note.includes('threshold'), `${t0} -> ${t1}; ${note}`)
+
+    // Presets: pick one, read about it, load it; the display at the top names it; a preset of your own is saved and deleted
+    await go('Presets')
+    await page.$$eval('.cart', (c) => c.find((x) => x.textContent.includes('Melodic vocal'))?.click()); await sleep(200)
+    const about = await page.$eval('.preset-card', (e) => e.textContent).catch(() => '')
+    await page.$$eval('.preset-card .plate-button', (b) => b.find((x) => x.textContent === 'Load')?.click()); await sleep(400)
+    const status = await page.$eval('.status-sub', (e) => e.textContent)
+    await page.type('.save-line .ask-input', 'My take'); await page.keyboard.press('Enter'); await sleep(400)
+    const mine = await page.$$eval('.cart', (c) => c.map((x) => x.textContent))
+    await page.$$eval('.preset-card .plate-button', (b) => b.find((x) => x.textContent === 'Delete')?.click()); await sleep(400)
+    const afterDelete = await page.$$eval('.cart', (c) => c.length)
+    check('Presets: one is read about and loaded, named at the top, and a preset of your own is saved then deleted', about.includes('plate') && status.includes('Melodic vocal') && mine.some((x) => x.includes('My take')) && afterDelete === 0, `${status}; yours: ${mine.join(', ')}`)
+
+    // FX: the rail chooses the tool on show
+    await go('FX')
+    const tools = await page.$$eval('.page-rail .rail-key', (k) => k.length)
+    await page.$$eval('.page-rail .rail-key', (k) => k.find((x) => x.textContent === 'Reverb')?.click()); await sleep(300)
+    const shown = await page.$eval('.module-stage .module-title', (e) => e.textContent)
+    const reverbControls = await page.$$eval('.module-stage .knob, .module-stage .switch, .module-stage .choice', (e) => e.length)
+    check('FX: nine tools on the rail, and the one chosen shows all its controls', tools === 9 && shown === 'Reverb' && reverbControls >= 16, `${tools} tools; ${shown} with ${reverbControls} controls`)
+
+    // Learn: the booth plays, the lesson walks on, and a goal is met by what the tool did
+    await go('Learn')
+    await page.click('.play-key'); await sleep(500)
+    const playing = await page.$eval('.play-key', (e) => e.getAttribute('aria-pressed'))
+    await page.$$eval('.teacher-keys .plate-button', (b) => b.find((x) => x.textContent === 'Next')?.click()); await sleep(250)
+    const goalBefore = await page.$eval('.teacher-goal', (e) => e.textContent)
+    const demo = await (await page.$('.lesson-display canvas')).boundingBox()
+    await page.mouse.move(demo.x + demo.width / 2, demo.y + 12); await page.mouse.down(); await page.mouse.move(demo.x + demo.width / 2, demo.y + demo.height * 0.26, { steps: 6 }); await page.mouse.up(); await sleep(500)
+    const goalAfter = await page.$eval('.teacher-goal', (e) => e.textContent)
+    const met = await page.$eval('.teacher-goal', (e) => e.hasAttribute('data-met'))
+    await page.$$eval('.page-learn .rail-key', (k) => k.find((x) => x.textContent === 'Reverb')?.click()); await sleep(500)
+    const reverbLesson = await page.$eval('.teacher h2', (e) => e.textContent)
+    await go('Overview')
+    check('Learn: the booth plays, the lesson moves on, and dragging the threshold onto the loud hit meets the goal', playing === 'true' && goalBefore.includes('Not there yet') && met && goalAfter.includes('turned down by') && reverbLesson === 'A clap with no room', `${goalAfter}`)
   }
 
   // ---- the robot can be switched off: no 3D context is left behind

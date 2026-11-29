@@ -11,6 +11,7 @@ MUProcessor::MUProcessor()
                                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "MUState", createParameterLayout())
 {
+    assistant = std::make_unique<assist::Assistant> (*this);
     auto p = [this] (const juce::String& id) { return apvts.getRawParameterValue (id); };
     pRole = p (ids::role); pBypass = p (ids::bypass); pTrim = p (ids::trim); pOut = p (ids::outputGain); pAutoBal = p (ids::autoBalance);
     pTargetLufs = p (ids::targetLufs); pTargetTp = p (ids::targetTruePeak); pMasterAutoTrim = p (ids::masterAutoTrim); pPeakGuard = p (ids::peakGuard); pMaxGain = p (ids::maxGain);
@@ -105,6 +106,7 @@ void MUProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     const int ch = juce::jmax (1, getTotalNumOutputChannels());
     lessonSound.prepare (sampleRate);
+    booth.prepare (sampleRate, samplesPerBlock);
     loudness.prepare (sampleRate, samplesPerBlock, ch);
     mixMeter.prepare (sampleRate, samplesPerBlock, ch);
     inMeter.prepare (sampleRate, samplesPerBlock, ch);
@@ -324,6 +326,7 @@ void MUProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
         else buffer.clear (c, 0, n);
     }
     if (n == 0) return;
+    booth.capture (buffer);         // the practice booth records the track as it arrives, when a lesson asks it to
 
     // the song's tempo and where the song is, for everything that keeps time with it
     bool playing = false, haveTime = false, haveBeats = false;
@@ -576,7 +579,7 @@ void MUProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
         }
     }
     // The Learn section's examples, last of all: after every meter and measurement, and never in a bounce.
-    if (! isNonRealtime()) lessonSound.process (buffer);
+    if (! isNonRealtime()) { lessonSound.process (buffer); booth.render (buffer); }
 }
 
 void MUProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)

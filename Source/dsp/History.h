@@ -15,6 +15,7 @@ public:
         const int w = writePos.load (std::memory_order_relaxed);
         data[(size_t) w] = v;
         writePos.store ((w + 1) % Size, std::memory_order_release);
+        total.store (total.load (std::memory_order_relaxed) + 1, std::memory_order_relaxed);
     }
     // age 0 = newest
     float get (int age) const noexcept
@@ -23,10 +24,13 @@ public:
         return data[(size_t) (((w - 1 - age) % Size + Size) % Size)];
     }
     void fill (float v) noexcept { data.fill (v); }
+    // how many points have ever been written: a reader that remembers this knows how many are new
+    unsigned int pushed() const noexcept { return total.load (std::memory_order_relaxed); }
     static constexpr int size = Size;
 
 private:
     std::array<float, (size_t) Size> data {};
     std::atomic<int> writePos { 0 };
+    std::atomic<unsigned int> total { 0 };
 };
 }

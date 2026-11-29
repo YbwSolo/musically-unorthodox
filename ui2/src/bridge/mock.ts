@@ -1,5 +1,5 @@
 import type { Backend } from './backend'
-import type { Call, EngineEvents, EqBand, EqState, Frame, Hello, ParamMeta, ParamValue, SlowState } from './protocol'
+import type { BoothPicture, BoothSettings, Call, EngineEvents, EqBand, EqState, Frame, Hello, PageId, ParamMeta, ParamValue, Practice, PresetList, SlowState, Talk, Turn } from './protocol'
 
 // A pretend engine for working on the page in an ordinary browser and for the automated browser check.
 // It answers the same messages the plugin does and plays an imaginary beat. None of this is in the plugin's
@@ -33,16 +33,30 @@ export function createMockBackend(mode: string): Backend {
   defaults.forEach(([f, g], b) => {
     bool(`eqB${b}On`, `Band ${b + 1}`, g !== 0 ? 1 : 0)
     float(`eqB${b}Freq`, 'Frequency', 20, 20000, f, 'Hz'); float(`eqB${b}Gain`, 'Gain', -18, 18, g, 'dB'); float(`eqB${b}Q`, 'Width', 0.1, 18, 1.2)
-    float(`eqB${b}Type`, 'Type', 0, 5, 2)
+    meta.set(`eqB${b}Type`, { name: 'Type', unit: '', min: 0, max: 5, def: 2, defN: 0.4, kind: 'choice', choices: ['Low cut', 'Low shelf', 'Bell', 'High shelf', 'High cut', 'Notch'] }); values.set(`eqB${b}Type`, 2)
   })
   bool('eqEnabled', 'EQ', 1); bool('compEnabled', 'Compressor', 1); bool('bypass', 'Bypass', 0); bool('satOn', 'Saturation', 0)
   float('compThreshold', 'Threshold', -60, 0, -18, 'dB'); float('compRatio', 'Ratio', 1, 20, 3, ':1')
   float('satDrive', 'Drive', 0, 100, 20, '%'); float('outputGain', 'Output', -24, 24, 0, 'dB')
+  float('compKnee', 'Knee', 0, 24, 6, 'dB'); float('compAttack', 'Attack', 0.1, 200, 10, 'ms'); float('compRelease', 'Release', 10, 1500, 120, 'ms')
+  bool('rvOn', 'Reverb', 1); float('rvMix', 'Reverb level', 0, 100, 18, '%')
+  const choice = (id: string, name: string, choices: string[], def = 0) => { meta.set(id, { name, unit: '', min: 0, max: choices.length - 1, def, defN: def / Math.max(1, choices.length - 1), kind: 'choice', choices }); values.set(id, def) }
+  choice('compStyle', 'Style', ['Clean', 'Punch', 'Smooth', 'Glue', 'Vocal'], 4); choice('dsMode', 'Mode', ['Split', 'Wide']); choice('satType', 'Type', ['Tape', 'Warm', 'Tube'])
+  choice('rvType', 'Space', ['Room', 'Plate', 'Hall', 'Chamber', 'Cathedral', 'Ambient', 'Vintage', 'Shimmer', 'Gated'], 1)
+  choice('role', 'Track', ['Auto detect', 'Lead vocal', 'Backing / adlib', 'Kick', 'Bass / 808', 'Drums', 'Melody', 'Beat (2-track)', 'FX', 'Master'], 1)
+  // The real plugin describes every parameter itself. Here, a page that asks for one this stand-in has not listed
+  // gets something of the right kind, so every page can be worked on in a browser.
+  const invent = (id: string) => {
+    const name = id.replace(/^[a-z]{2,4}(?=[A-Z0-9])/, '').replace(/([a-z])([A-Z0-9])/g, '$1 $2') || id
+    if (/(On\d?|Enabled|Auto|AutoMakeup|Dyn|Freeze|Solo|Centre|Balance|MonoBass|Sync|Guard|Leading|Choir|Slides|Soft|AutoTrim|AutoGain)$/.test(id)) bool(id, name, 0)
+    else if (/(Type|Mode|Style|Shape|Note|Key|Scale|Voicing|Pattern|Length|Character|Slope|Voices)$/.test(id)) choice(id, name, ['First', 'Second', 'Third', 'Fourth'])
+    else float(id, name, 0, 100, 50, '%')
+  }
 
   const norm = (id: string) => { const m = meta.get(id)!; return (values.get(id)! - m.min) / (m.max - m.min) }
   const valueOf = (id: string): ParamValue => {
     const m = meta.get(id)!, v = values.get(id)!
-    return [v, norm(id), m.kind === 'bool' ? (v > 0.5 ? 'On' : 'Off') : `${v.toFixed(Math.abs(v) >= 100 ? 0 : 1)}${m.unit ? ' ' + m.unit : ''}`]
+    return [v, norm(id), m.kind === 'bool' ? (v > 0.5 ? 'On' : 'Off') : m.kind === 'choice' ? m.choices![Math.round(v)] : `${v.toFixed(Math.abs(v) >= 100 ? 0 : 1)}${m.unit ? ' ' + m.unit : ''}`]
   }
   const bands = (): EqBand[] => defaults.map((_, b) => ({ on: values.get(`eqB${b}On`)! > 0.5, type: 2, f: values.get(`eqB${b}Freq`)!, g: values.get(`eqB${b}Gain`)!, q: values.get(`eqB${b}Q`)!, dyn: false }))
   const eqState = (): EqState => {
@@ -100,7 +114,88 @@ export function createMockBackend(mode: string): Backend {
   }
 
   const hello: Hello = { proto: 1, version: 'mock', build: 0, preview: true, platform: 'browser', eqBands: 8, curvePoints: N, curveHz: [20, 20000], size: 1, options: { fps: 60, quality: 1, bot: 1, gfx: 2 } }
-  const state: SlowState = { role: 'vocal', roleName: 'Lead vocal', master: false, bypass: false, preset: 'Rap vocal - punchy', sound: '', finish: 0, mastering: 0, listening: false, tutorReady: true, tutorBusy: false, tutorAnswers: 0, lessonsDone: 12, update: { phase: mode === 'update' ? 3 : 0, build: 9, version: '2.0.9', message: '', notes: 'What is new in this build\n\nA simulated update.', percent: 0 }, track: 'Lead vocal 1', instances: 6 }
+  const state: SlowState = { role: 'vocal', roleName: 'Lead vocal', master: false, bypass: false, preset: 'Rap vocal - punchy', sound: '', finish: 0, mastering: 0, listening: false, tutorReady: false, tutorBusy: false, tutorAnswers: 0, lessonsDone: 12, update: { phase: mode === 'update' ? 3 : 0, build: 9, version: '2.0.9', message: '', notes: 'What is new in this build\n\nA simulated update.', percent: 0 }, track: 'Lead vocal 1', instances: 6, engine: 2, engineNewest: 2, edited: false, canUndo: false, canRedo: false,
+    tutor: { setup: 1, model: '', progress: 0, message: '', offer: 'Llama 3.2 3B', offerMb: 2019, builtIn: false } }
+  const sync = () => { state.canUndo = kept.length > 0; state.canRedo = undone.length > 0; send('mu:state', state) }
+
+  // ---- presets: a few of each kind, enough to work on the page
+  const chains = [
+    { name: 'Clean rap vocal', category: 'Vocals', role: 'Lead vocal', about: 'Clear and forward: light levelling, a de-esser and a short room.', set: { compThreshold: -20, compRatio: 3, rvMix: 10 } },
+    { name: 'Rap vocal - punchy', category: 'Vocals', role: 'Lead vocal', about: 'Firmer compression and more presence, for a vocal that has to sit on top of a busy beat.', set: { compThreshold: -26, compRatio: 5, rvMix: 8 } },
+    { name: 'Melodic vocal', category: 'Vocals', role: 'Lead vocal', about: 'Smoother, with pitch correction and a longer plate.', set: { compThreshold: -22, compRatio: 3.5, rvMix: 24 } },
+    { name: 'Tight 808', category: 'Drums and bass', role: 'Bass / 808', about: 'Keeps the 808 even from note to note and in the middle.', set: { compThreshold: -16, compRatio: 4, rvMix: 0 } },
+    { name: 'Streaming master', category: 'Master', role: 'Master', about: 'Loudness and ceiling for streaming services.', set: { compThreshold: -10, compRatio: 1.5, rvMix: 0 } },
+  ]
+  const sounds = [{ name: 'Wide chorus', about: 'Doubles either side and a long plate.' }, { name: 'Telephone', about: 'The voice down a phone line.' }]
+  const toolPresets = [{ name: 'Tight room', about: 'Short and close.' }, { name: 'Big hall', about: 'Long and far away.' }]
+  const mine: { scope: string; name: string; about: string }[] = []
+  const presetList = (): PresetList => ({
+    chains: chains.map((c, i) => ({ i, name: c.name, about: c.about, category: c.category, role: c.role })),
+    sounds: sounds.map((p, i) => ({ i, ...p })),
+    tools: [{ id: 'tune', name: 'Tune', about: 'Pitch correction.', loaded: '', presets: [] }, { id: 'reverb', name: 'Reverb', about: 'Nine spaces.', loaded: '', presets: toolPresets.map((p, i) => ({ i, ...p })) }],
+    mine, loaded: state.preset, edited: !!state.edited, sound: state.sound })
+
+  // ---- MU-01's conversation: the same shape as the plugin's, with a handful of canned readings
+  const turns: Turn[] = []
+  let offer: { token: number; steps: Step[] } | null = null, hearingOffer = true, busy: Talk['busy'] = '', findings = 0, talkVersion = 1
+  const talk = (): Talk => ({ turns, busy, listened: 0.5, offer: offer?.token ?? 0, hearing: hearingOffer, findings, model: '', version: talkVersion++ })
+  const settle = (to: number) => { for (const t of turns) if (t.token === offer?.token && t.state === 1) t.state = to; offer = null; hearingOffer = true }
+  const offerSteps = (lead: string, changes: [string, number][]) => {
+    const base = offer ? offer.steps : []
+    const steps: Step[] = [...base]
+    for (const [id, to] of changes) { const m = meta.get(id)!; const was = steps.find((x) => x.id === id); const clamped = Math.min(m.max, Math.max(m.min, to)); if (was) was.to = clamped; else steps.push({ id, from: values.get(id)!, to: clamped }) }
+    const lines = steps.map((x) => { const now = values.get(x.id)!; values.set(x.id, x.from); const a = valueOf(x.id)[2]; values.set(x.id, x.to); const b = valueOf(x.id)[2]; values.set(x.id, now); return `${meta.get(x.id)!.name}: ${a} to ${b}` })
+    for (const t of turns) if (t.token === offer?.token && t.state === 1) t.state = 4
+    put(steps, true)
+    offer = { token: nextToken++, steps }; hearingOffer = true
+    turns.push({ you: false, text: `${lead} You are hearing it now: keep it, or put it back.`, lines, token: offer.token, state: 1 })
+  }
+  const hear = (said: string) => {
+    const t = said.toLowerCase()
+    turns.push({ you: true, text: said })
+    if (/analy[sz]e|what could/.test(t)) {
+      busy = 'listening'; send('mu:assistant', talk())
+      window.setTimeout(() => { busy = ''; findings = 2; turns.push({ you: false, text: 'Here is what I measured on "Lead vocal 1" (2 things). Say "make those changes" and I will put them in so you can hear them; add "keep it natural" for a lighter touch.', lines: ['Mud around 250 Hz. There is more here than a finished vocal usually has. Suggested: cut 2.5 dB at 250 Hz.', 'Dull above 8 kHz. Suggested: high shelf, +2.0 dB at 9 kHz.'] }); send('mu:assistant', talk()) }, 1500)
+      return
+    }
+    if (/\bundo\b/.test(t)) { if (offer) { put(offer.steps, false); settle(3) } const p = kept.pop(); if (p) { put(p.steps, false); undone.push(p) } turns.push({ you: false, text: p ? `Undone: ${p.summary.join('; ')}.` : 'There is nothing to undo.' }); sync(); return }
+    if (offer && /^(i like it|keep|sounds good|yes)/.test(t)) { kept.push({ steps: offer.steps, summary: ['a change MU-01 made'] }); undone.length = 0; settle(2); sync() }
+    if (findings && /make those|do it|go ahead|apply/.test(t)) { findings = 0; offerSteps(/natural|gentl|subtl/.test(t) ? 'I put the findings in at a little over half strength, so the voice stays natural.' : 'I put the findings in.', [['eqB1Gain', values.get('eqB1Gain')! - (/natural/.test(t) ? 1.5 : 2.5)], ['eqB7Gain', values.get('eqB7Gain')! + 1.2]]); eqDirty = true; return }
+    const changes: [string, number][] = []; const did: string[] = []
+    if (/warm/.test(t)) { changes.push(['eqB1On', 1], ['eqB1Gain', values.get('eqB1Gain')! + (/slight|bit|little/.test(t) ? 0.8 : 1.6)]); did.push(/slight|bit|little/.test(t) ? 'slightly more warmth' : 'more warmth') }
+    if (/bright/.test(t)) { changes.push(['eqB7On', 1], ['eqB7Gain', values.get('eqB7Gain')! + 1.8]); did.push('more brightness') }
+    if (/reverb/.test(t)) { const less = /less|reduce|lower|too much/.test(t); changes.push(['rvMix', values.get('rvMix')! * (less ? 0.65 : 1.35)]); did.push(less ? 'less reverb' : 'more reverb') }
+    if (/compress/.test(t)) { changes.push(['compThreshold', values.get('compThreshold')! - 3]); did.push('more compression') }
+    if (changes.length) { offerSteps(`Here it is with ${did.join(', ')}.`, changes); eqDirty = true; return }
+    turns.push({ you: false, text: 'I did not follow that. Try "analyse my vocal", "make it a bit warmer", "less reverb", "compressor ratio 4", or "undo".' })
+  }
+
+  // ---- the practice booth: a drawing that behaves like one (the real pictures are the plugin's own tools' output)
+  let boothOpen = false, boothPlaying = false, boothSource = '', boothHead = 0, boothRing = 1250
+  let booth: BoothSettings = { tool: 0, bypass: false, threshold: 0, ratio: 4, attack: 5, release: 120, makeup: 0, eqType: 2, eqFreq: 1000, eqGain: 0, eqQ: 1, eqSolo: false, rvType: 0, rvDecay: 1.2, rvMix: 0.3, rvPre: 0, rvSize: 1 }
+  const boothPicture = (): BoothPicture => {
+    const n = 480, before: number[] = [], after: number[] = [], reduction: number[] = []
+    let g = 0
+    for (let i = 0; i < n; i++) {
+      const beat = (i / n) * 8, ph = beat % 1, loud = Math.floor(beat) === 7 ? 0.57 : Math.floor(beat) % 2 === 1 ? 0.25 : 0.33
+      const v = loud * Math.exp(-ph * 9) + 0.02
+      const dbIn = 20 * Math.log10(v), over = Math.max(0, dbIn - booth.threshold), want = booth.tool === 1 ? over * (1 - 1 / booth.ratio) : 0
+      g += (want - g) * (want > g ? Math.min(1, 12.5 / Math.max(0.5, booth.attack)) : Math.min(1, 12.5 / booth.release))
+      before.push(v); reduction.push(g); after.push(v * Math.pow(10, (booth.makeup - g) / 20))
+    }
+    const rms = (a: number[]) => 20 * Math.log10(Math.sqrt(a.reduce((x, y) => x + y * y, 0) / a.length))
+    const spread = (a: number[]) => { const d = a.filter((v) => v > 0.003).map((v) => 20 * Math.log10(v)).sort((x, y) => x - y); return d[Math.floor((d.length - 1) * 0.98)] - d[d.length >> 1] }
+    const curve = Array.from({ length: N }, (_, i) => peakDb({ on: true, type: 2, f: booth.eqFreq, g: booth.eqGain, q: booth.eqQ, dyn: false }, hzAt(i), 48000))
+    const spectrum = Array.from({ length: N }, (_, i) => -40 + 15 * Math.exp(-Math.pow(Math.log2(hzAt(i) / boothRing) * 9, 2)) + (booth.bypass ? 0 : curve[i]) + Math.sin(i * 1.7) * 0.8)
+    const tail = Math.min(4, booth.rvDecay * 1.3 + 0.3)
+    return { before, after, reduction, curve, spectrum, decay: Array.from({ length: 400 }, (_, i) => -20 - 60 * ((i / 400) * tail) / booth.rvDecay), tailSeconds: tail, rt60: booth.rvDecay * 0.85,
+      maxReduction: Math.max(...reduction), avgReduction: reduction.reduce((x, y) => x + y, 0) / n, peakBefore: 20 * Math.log10(Math.max(...before)), peakAfter: 20 * Math.log10(Math.max(...after)),
+      loudBefore: rms(before), loudAfter: rms(after), crestBefore: 12, crestAfter: 10, spreadBefore: spread(before), spreadAfter: spread(after) }
+  }
+  const practice = (withPicture: boolean): Practice => ({ armed: boothOpen, playing: boothPlaying, source: boothSource, head: boothHead, gr: 0, capture: 1, captured: boothSource === 'yours', seconds: 4.8,
+    ...(withPicture ? { peakDb: -6, settings: booth, picture: boothPicture() } : {}) })
+  let page: PageId = 'overview'
+
 
   // the browser check uses this to send what only the plugin would send (the window being hidden)
   ;(window as unknown as { __muMockSend?: typeof send }).__muMockSend = send
@@ -125,6 +220,13 @@ export function createMockBackend(mode: string): Backend {
       note: playing ? 57 + 5 * Math.sin(secs * 0.9) : 0, sound: playing, lead: true, fg: true,
     }
     send('mu:frame', f)
+    if (page === 'dynamics') {
+      const T = values.get('compThreshold')!, R = values.get('compRatio')!, on = values.get('compEnabled')! > 0.5
+      const lv: number[] = [], gr: number[] = []
+      for (let k = 0; k < 3; k++) { const ph = ((secs - (2 - k) * 0.011) * bpm / 60) % 1; const l = playing ? -30 + 22 * Math.exp(-ph * 7) : -100; lv.push(l); gr.push(on ? Math.max(0, l - T) * (1 - 1 / R) : 0) }
+      send('mu:dyn', { lv, gr, in: lv[2], out: lv[2] - gr[2], comp: gr[2], gate: 0, ds: playing ? Math.max(0, 3 * Math.sin(secs * 3)) : 0, ess: -30 })
+    }
+    if (page === 'learn' && boothOpen) { if (boothPlaying) boothHead = (boothHead + 0.033 / 4.8) % 1; send('mu:practice', practice(false)) }
     if (bypass !== state.bypass) { state.bypass = bypass; send('mu:state', state) }
     if (eqDirty) { eqDirty = false; send('mu:eq', eqState()) }
   }, 33)
@@ -143,7 +245,7 @@ export function createMockBackend(mode: string): Backend {
       case 'hello': greeted = true; eqDirty = true; send('mu:hello', hello); send('mu:state', state); break
       case 'subscribe': {
         const m: Record<string, ParamMeta> = {}, v: Record<string, ParamValue> = {}, unknown: string[] = []
-        for (const id of c.ids) if (meta.has(id)) { m[id] = meta.get(id)!; v[id] = valueOf(id) } else unknown.push(id)
+        for (const id of c.ids) { if (!meta.has(id) && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(id) && id !== 'noSuchThing') invent(id); if (meta.has(id)) { m[id] = meta.get(id)!; v[id] = valueOf(id) } else unknown.push(id) }
         send('mu:params', { meta: m, values: v, unknown })
         break
       }
@@ -151,14 +253,62 @@ export function createMockBackend(mode: string): Backend {
         const m = meta.get(c.id)
         if (!m) { send('mu:error', { op: 'set', why: 'unknown or unsubscribed parameter' }); break }
         const real = 'n' in c ? m.min + Math.min(1, Math.max(0, c.n)) * (m.max - m.min) : Math.min(m.max, Math.max(m.min, c.v))
-        values.set(c.id, m.kind === 'bool' ? (real > 0.5 ? 1 : 0) : real)
+        values.set(c.id, m.kind === 'bool' ? (real > 0.5 ? 1 : 0) : m.kind === 'choice' ? Math.round(real) : real)
+        if (state.preset && !state.edited) { state.edited = true; send('mu:state', state) }
         send('mu:params', { values: { [c.id]: valueOf(c.id) } })
         if (c.id.startsWith('eq')) eqDirty = true
         break
       }
       case 'option': hello.options = { ...hello.options, [c.key]: c.value }; break
       case 'stats': (window as unknown as { __muStats?: unknown }).__muStats = c.data; break
-      case 'command': send('mu:command', commandAnswer(c)); break
+      case 'command': send('mu:command', commandAnswer(c)); sync(); break
+      case 'view': page = c.page; if (page !== 'learn') boothPlaying = false; break
+      case 'action': {
+        if (c.name === 'comp.auto') { const steps: Step[] = [{ id: 'compRatio', from: values.get('compRatio')!, to: 3 }, { id: 'compThreshold', from: values.get('compThreshold')!, to: -24 }]; put(steps, true); kept.push({ steps, summary: ['Compressor set for this track'] }); undone.length = 0; sync() }
+        send('mu:note', { name: c.name, text: c.name === 'comp.auto' ? 'Set for lead vocal: Vocal, 3.0:1, threshold -24.0 dB.' : 'Done.' })
+        break
+      }
+      case 'presets': {
+        let text = '', ok = true
+        if (c.action === 'apply') {
+          const before = new Map(values)
+          if (c.kind === 'chain' && chains[c.index ?? -1]) { const ch = chains[c.index!]; for (const [id, v] of Object.entries(ch.set)) values.set(id, v); state.preset = ch.name; state.edited = false; text = `Loaded ${ch.name}. Thresholds were fitted to this track.` }
+          else if (c.kind === 'sound' && sounds[c.index ?? -1]) { state.sound = sounds[c.index!].name; text = `Sound: ${state.sound}.` }
+          else if (c.kind === 'tool' && toolPresets[c.index ?? -1]) { values.set('rvMix', c.index === 0 ? 10 : 30); text = `Reverb: ${toolPresets[c.index!].name}.` }
+          else if (c.kind === 'mine') { state.preset = c.name ?? ''; state.edited = false; text = `Loaded ${c.name}.` }
+          const steps: Step[] = [...values.keys()].filter((id) => before.get(id) !== values.get(id)).map((id) => ({ id, from: before.get(id)!, to: values.get(id)! }))
+          for (const x of steps) values.set(x.id, x.from)
+          put(steps, true); kept.push({ steps, summary: [`Preset: ${state.preset}`] }); undone.length = 0
+        } else if (c.action === 'save') {
+          const at = mine.findIndex((m) => m.scope === (c.scope ?? 'chain') && m.name === c.name)
+          if (at >= 0 && !c.replace) { ok = false; text = `There is already a preset called ${c.name}.` }
+          else { if (at < 0) mine.push({ scope: c.scope ?? 'chain', name: c.name ?? '', about: '' }); state.preset = c.name ?? ''; state.edited = false; text = `Saved as ${c.name}.` }
+        } else if (c.action === 'delete') { const at = mine.findIndex((m) => m.name === c.name); if (at >= 0) mine.splice(at, 1); text = `Deleted ${c.name}.` }
+        else if (c.action === 'rename') { const m = mine.find((x) => x.name === c.name); if (m) m.name = c.to ?? m.name; text = `Renamed to ${c.to}.` }
+        send('mu:presets', { action: c.action, ref: c.ref, ok, text, list: presetList() }); sync()
+        break
+      }
+      case 'assistant': {
+        if (c.action === 'say' && c.text) hear(c.text)
+        else if (c.action === 'keep' && offer) { if (!hearingOffer) put(offer.steps, true); kept.push({ steps: offer.steps, summary: ['a change MU-01 made'] }); undone.length = 0; settle(2); sync() }
+        else if (c.action === 'putBack' && offer) { if (hearingOffer) put(offer.steps, false); settle(3); eqDirty = true }
+        else if (c.action === 'compare' && offer) { hearingOffer = !!c.on; put(offer.steps, hearingOffer); eqDirty = true }
+        else if (c.action === 'clear') { if (offer) { put(offer.steps, false); settle(3) } turns.length = 0; findings = 0 }
+        if (c.action !== 'context') send('mu:assistant', talk())
+        break
+      }
+      case 'practice': {
+        if (c.action === 'open') boothOpen = true
+        else if (c.action === 'close') { boothOpen = false; boothPlaying = false }
+        else if (c.action === 'example') { boothSource = c.name ?? ''; if (c.ring) boothRing = c.ring }
+        else if (c.action === 'capture') boothSource = 'yours'
+        else if (c.action === 'play') boothPlaying = !!c.on
+        else if (c.action === 'set') { const { op: _o, action: _a, ref: _r, picture: _p, name: _n, ring: _g, on: _on, ...rest } = c; booth = { ...booth, ...(rest as Partial<BoothSettings>) } }
+        send('mu:practice', { ...practice(c.action !== 'play' && c.action !== 'close' && !(c.action === 'set' && c.picture === false)), ref: c.ref })
+        break
+      }
+      case 'engine': state.engine = Math.min(2, Math.max(1, c.value)); send('mu:state', state); break
+      case 'tutor': if (c.action === 'install') { state.tutor = { ...state.tutor!, setup: 3, model: 'Llama 3.2 3B', builtIn: true }; send('mu:state', state) } else if (c.action === 'remove') { state.tutor = { ...state.tutor!, setup: 1, model: '' }; send('mu:state', state) } break
       case 'update': if (c.action === 'install') { state.update = { ...state.update, phase: 6, message: 'Version 2.0.9 is installed. Quit and reopen your music software to start using it.' }; send('mu:state', state) } break
       case 'interface': send('mu:error', { op: 'interface', why: 'the classic interface only exists inside the plugin' }); break
       default: break

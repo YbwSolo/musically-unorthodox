@@ -42,6 +42,8 @@
 #include "analysis/ReverbAdvisor.h"
 #include "state/ModulePresets.h"
 #include "state/UserPresets.h"
+#include "learn/PracticeBooth.h"
+#include "assistant/Assistant.h"
 #include "update/Updater.h"
 #include "ai/LocalAI.h"
 #include "state/LocalSettings.h"
@@ -151,6 +153,10 @@ public:
     LocalAI& getAI() { return *ai; }
     // The Learn section's own sounds (notes, an 808, drums), mixed in after everything is measured and never into a bounce.
     LessonSound& getLessonSound() { return lessonSound; }
+    // MU 2.0: the practice booth lessons play through (its own tools and settings: nothing of the mix is touched),
+    // and MU-01's conversation, kept here so it is still there when the window is closed and opened again
+    learn::PracticeBooth& getBooth() { return booth; }
+    assist::Assistant& getAssistant() { return *assistant; }
     TempoDetector& getTempoDetector() { return tempoDetector; }
     uint64_t getSamplesProcessed() const { return samplesProcessed.load (std::memory_order_relaxed); }     // stands still when the host is not running the plugin
     LocalSettings& getSettings() { return *settings; }
@@ -397,6 +403,8 @@ private:
     Rider rider;
     PeakTamer tamer;                              // holds the loudest syllables (tracks only)
     LessonSound lessonSound;
+    learn::PracticeBooth booth;
+    std::unique_ptr<assist::Assistant> assistant;
     VocalProbe vocalProbe;                        // what Finish measures a track's output by
     VocalSpace vocalSpace;
     StereoTool stereo;

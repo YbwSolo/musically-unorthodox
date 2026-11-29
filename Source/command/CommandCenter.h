@@ -27,6 +27,7 @@ struct Plan
     juce::String error;               // why, in words, when it was refused
     std::vector<Change> changes;
     juce::StringArray summary;        // one line per change
+    juce::String title;               // what the whole thing was, when it has a name ("Preset: Clean rap vocal")
     bool ok() const noexcept { return token != 0; }
 };
 
@@ -43,12 +44,31 @@ public:
         change. Nothing is changed. A refused request gives a plan with no token and the reason. */
     Plan plan (const juce::var& request);
 
+    /** The checking alone: what the request would change from how things are at this moment. Registers nothing
+        and changes nothing; an empty error means it passed. `put` writes a checked plan's changes as they are. */
+    Plan check (const juce::var& request) const;
+    void put (const Plan& checked);
+
     bool preview (int token, bool on);       // hear the plan, or go back to how it was
     bool apply (int token);                  // keep it: one step of undo
     void discard (int token);                // forget it (going back first if it was being heard)
 
     bool canUndo() const noexcept { return ! undoStack.empty(); }
     bool canRedo() const noexcept { return ! redoStack.empty(); }
+    /** Everything a larger action changed, made into a plan after the fact. Take a snapshot, let the action run
+        (a preset loading, analysis fixes being put in), then:
+        adopt  - the changes stay in place as a plan that is being heard: keep it or put it back
+        record - the changes stay in place and are one step of undo straight away */
+    std::vector<float> capture() const;
+    Plan adopt (const std::vector<float>& before, const juce::String& title = {});
+    Plan record (const std::vector<float>& before, const juce::String& title = {});
+    const Plan* pendingPlan (int token) const;
+    /** the catalogue in a few lines of text: command names and their settings, for a language model's prompt */
+    juce::String catalogueText() const;
+    /** where the main settings are now, as one line per tool that is switched on */
+    juce::String settingsText() const;
+    juce::StringArray commandIds() const;
+
     juce::String undo();                     // returns what was undone, in words ("" if nothing)
     juce::String redo();
     int previewing() const noexcept { return heard; }
@@ -69,6 +89,7 @@ private:
     bool readValue (juce::RangedAudioParameter& p, const juce::var& given, float& out, juce::String& why) const;
     void write (const std::vector<Change>& changes, bool forward);
     Plan* find (int token);
+    Plan diff (const std::vector<float>& before, const juce::String& title) const;
     static juce::var describe (juce::RangedAudioParameter& p);
 };
 }
