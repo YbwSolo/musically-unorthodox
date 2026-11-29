@@ -23,8 +23,8 @@ export class Visor {
   private blink = 0            // 1 = fully shut
   private untilBlink = 2.5
   private clock = 0
-  private shown: Face = 'calm'
-  private previous: Face = 'calm'
+  private shown: Face = 'confident'
+  private previous: Face = 'confident'
   private mix = 1              // 0 = still the previous face, 1 = fully the shown one
 
   private dots: HTMLCanvasElement
@@ -155,6 +155,19 @@ export class Visor {
           g.lineWidth = 10
           const a = this.clock * 5 + (left ? 0 : Math.PI)
           g.beginPath(); g.arc(x, cy, 26, a, a + Math.PI * 1.3); g.stroke()
+          break
+        }
+        case 'confident': {
+          // MU-01's own look, as on the original character: angled eyes, high at the outside and sloping down
+          // towards the middle, with a rounded underside
+          const dir = left ? 1 : -1                      // which way the middle of the face is
+          const h = (30 + energy * 6) * open
+          g.beginPath()
+          g.moveTo(x - dir * 34, cy - 20)                // outer corner, high
+          g.lineTo(x + dir * 30, cy + 2)                 // inner corner, low
+          g.quadraticCurveTo(x + dir * 26, cy + 2 + h * 0.9, x - dir * 4, cy + 4 + h)
+          g.quadraticCurveTo(x - dir * 34, cy + h * 0.7, x - dir * 34, cy - 20)
+          g.closePath(); g.fill()
           break
         }
         default: {

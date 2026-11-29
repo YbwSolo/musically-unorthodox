@@ -63,7 +63,8 @@ describe('the robot follows the engine', () => {
     expect(stepBot(newMemory(), input({ touching: true }), 1 / 30).face).toBe('focused')
     expect(stepBot(newMemory(), input({ problem: true }), 1 / 30).face).toBe('error')
     expect(stepBot(newMemory(), input({ frameAge: 5 }), 1 / 30).face).toBe('confused')
-    expect(stepBot(newMemory(), input(), 1 / 30).face).toBe('calm')
+    expect(stepBot(newMemory(), input(), 1 / 30).face).toBe('confident')        // standing by: the look he was designed with
+    expect(stepBot(newMemory(), input({ pointer: { x: 0.4, y: 0.1 }, pointerAge: 0.1 }), 1 / 30).face).toBe('calm')        // watching the pointer: the round, attentive eyes
   })
   it('shows the sound on its chest, a warning when it clips and nothing when bypassed', () => {
     expect(stepBot(newMemory(), input({ frame: playing }), 1 / 30).chest).toBe('wave')

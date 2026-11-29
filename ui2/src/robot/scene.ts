@@ -82,7 +82,7 @@ export class RobotScene {
     this.env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
     pmrem.dispose()
     this.scene.environment = this.env
-    this.scene.environmentIntensity = 0.42
+    this.scene.environmentIntensity = 0.62
 
     this.camera.position.set(0, 1.52, 3.72)
     this.camera.lookAt(0, 0.8, 0)
@@ -94,9 +94,16 @@ export class RobotScene {
       this.key.shadow.mapSize.set(gfx >= 3 ? 2048 : 1024, gfx >= 3 ? 2048 : 1024)
       const c = this.key.shadow.camera
       c.left = -1.4; c.right = 1.4; c.top = 2; c.bottom = -0.4; c.near = 0.5; c.far = 9
-      this.key.shadow.bias = -0.0005
+      this.key.shadow.bias = -0.0004; this.key.shadow.normalBias = 0.02; this.key.shadow.radius = 3
     }
-    this.scene.add(this.key, new THREE.HemisphereLight(0xb8c4ff, 0x15130a, 0.18))
+    this.scene.add(this.key, new THREE.HemisphereLight(0xb8c4ff, 0x15130a, 0.22))
+    if (gfx >= 2) {
+      // a cool fill from the other side so the shadow side of the hoodie and the chrome hands keep their shape,
+      // and a light from behind that draws his outline off the dark wall
+      const fill = new THREE.DirectionalLight(0xbcd0ff, 0.55); fill.position.set(-2.4, 1.6, 2.2)
+      const back = new THREE.DirectionalLight(0xfff3c4, 1.25); back.position.set(0.6, 2.6, -2.4)
+      this.scene.add(fill, back)
+    }
     this.rim = new THREE.PointLight(YELLOW, 6, 6, 1.6)
     this.rim.position.set(-1.3, 1.5, -0.7)
     if (gfx >= 1) this.scene.add(this.rim)
@@ -172,8 +179,11 @@ export class RobotScene {
       const mesh = o as THREE.Mesh
       if (mesh.isMesh) {
         mesh.castShadow = true
+        mesh.receiveShadow = true             // the hood shades the face, the console shades the legs
         mesh.frustumCulled = false            // a skinned mesh moves outside the box it was measured in
         const mat = mesh.material as THREE.MeshStandardMaterial
+        // sharper prints and logos at a slant
+        for (const t of [mat?.map, mat?.normalMap, mat?.roughnessMap, mat?.emissiveMap]) if (t) t.anisotropy = this.gfx >= 2 ? Math.min(8, this.renderer.capabilities.getMaxAnisotropy()) : 1
         if (mat?.name === 'glow') this.glow.push(mat)
         // the three zones of the character light up separately: headphone badges, chest badge, piano-key soles
         if (mat?.name === 'mu_head') this.glowHead.push(mat)

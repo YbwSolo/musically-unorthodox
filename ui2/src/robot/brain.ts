@@ -6,7 +6,7 @@ import type { Frame, SlowState } from '../bridge/protocol'
 
 export type BaseClip = 'Idle' | 'IdleLook' | 'Groove' | 'Think' | 'Sleep' | 'Work'
 export type OneShot = 'Wave' | 'Flinch' | 'Cheer' | 'IdleStretch'
-export type Face = 'calm' | 'groove' | 'alert' | 'think' | 'sleep' | 'happy' | 'excited' | 'focused' | 'listening' | 'confused' | 'surprised' | 'error' | 'processing' | 'wave'
+export type Face = 'confident' | 'calm' | 'groove' | 'alert' | 'think' | 'sleep' | 'happy' | 'excited' | 'focused' | 'listening' | 'confused' | 'surprised' | 'error' | 'processing' | 'wave'
 export type Chest = 'wave' | 'progress' | 'ok' | 'warn' | 'off'
 
 export interface BotInput {
@@ -140,7 +140,9 @@ export function stepBot(m: BotMemory, input: BotInput, dt: number): BotOutput {
 
   // The face says what is really going on, most urgent first. Nothing here is random.
   const working = !!state && ((state.finish > 0 && state.finish < FINISH_DONE) || (state.mastering > 0 && state.mastering < MASTER_DONE))
-  let face: Face = 'calm'
+  // standing by, he wears the look he was designed with: the confident angled eyes. While he is following the
+  // pointer they open into the rounder, attentive ones.
+  let face: Face = following ? 'calm' : 'confident'
   if (bypassed) face = 'sleep'
   else if (input.problem) face = 'error'
   else if (m.alertFor > 0) face = 'alert'
