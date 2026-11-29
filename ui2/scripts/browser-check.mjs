@@ -142,7 +142,8 @@ try {
     await page.type('.ask-input', 'compressor ratio 900'); await page.keyboard.press('Enter'); await sleep(500)
     const refused = await page.$eval('.ask-reply', (e) => e.textContent).catch(() => '')
     check('a value outside the range is refused with the reason', refused.includes('between') && (await ratioText()) === before, refused)
-    await page.focus('.ask-input'); await page.keyboard.down('Control'); await page.keyboard.press('a'); await page.keyboard.up('Control'); await page.keyboard.press('Backspace')
+    // empty the line the same way on every system (the select-all key differs between Mac and the rest)
+    await page.$eval('.ask-input', (el) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, ''); el.dispatchEvent(new Event('input', { bubbles: true })) })
     await page.type('.ask-input', 'make it a hit'); await page.keyboard.press('Enter'); await sleep(500)
     check('what is not understood is said, not guessed', (await page.$eval('.ask-reply', (e) => e.textContent).catch(() => '')).includes('I did not catch'))
   }
