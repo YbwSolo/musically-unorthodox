@@ -395,8 +395,13 @@ static int webChecks()
         {
             const auto p = juce::JSON::parse (web->getBridge().lastProbe()["probe"].toString());
             const auto sw = p["items"][".switch"], kn = p["items"][".knob"];
-            check ((int) sw["n"] == 4 && (int) kn["n"] == 4 && (int) sw["w"] > 20 && (int) sw["h"] > 20 && (int) kn["w"] > 20 && (int) kn["h"] > 20,
-                   "The four switches and four knobs are laid out with a real size", juce::String ((int) sw["n"]) + " switches " + sw["w"].toString() + "x" + sw["h"].toString() + ", " + juce::String ((int) kn["n"]) + " knobs " + kn["w"].toString() + "x" + kn["h"].toString());
+            const int winH = (int) p["win"][1];
+            check ((int) sw["n"] == 4 && (int) kn["n"] == 4 && (int) sw["w"] > 20 && (int) sw["h"] > 20 && (int) kn["w"] > 20 && (int) kn["h"] > 20
+                     && (int) sw["y"] > 0 && (int) sw["y"] + (int) sw["h"] <= winH && (int) kn["y"] > 0 && (int) kn["y"] + (int) kn["h"] <= winH,
+                   "The four switches and four knobs are inside the window, with a real size",
+                   "first switch " + sw["w"].toString() + "x" + sw["h"].toString() + " at y " + sw["y"].toString() + ", first knob " + kn["w"].toString() + "x" + kn["h"].toString() + " at y " + kn["y"].toString() + ", window " + juce::String (winH) + " high");
+            const auto mt = p["items"][".meters"];
+            check ((int) mt["h"] > 20 && (int) mt["y"] + (int) mt["h"] <= winH, "The meters fit inside the window", mt["h"].toString() + " high at y " + mt["y"].toString());
         }
     }
 

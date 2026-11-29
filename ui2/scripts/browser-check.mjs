@@ -63,6 +63,15 @@ try {
   check('the engine is heard continuously', d.engineHz > 0, `${d.engineHz} messages a second reached the page (the simulated engine shares one thread with software 3D here)`)
   const scene = /(\d+) triangles in (\d+) draw calls; (\d+) joints, (\d+) clips/.exec(d.text)
   check('the model has a skeleton and all ten clips', !!scene && +scene[3] === 30 && +scene[4] === 10, scene ? `${scene[3]} joints, ${scene[4]} clips, ${scene[1]} triangles, ${scene[2]} draw calls` : d.text)
+  // the controls under the EQ must be inside the window, and no canvas may take part in layout: a canvas in the
+  // flow let the Mac web view size its box from the canvas's own pixel count, which pushed these out of sight
+  const layout = await page.evaluate(() => {
+    const inside = (sel) => [...document.querySelectorAll(sel)].map((e) => e.getBoundingClientRect()).every((r) => r.width > 20 && r.height > 20 && r.top >= 0 && r.bottom <= innerHeight)
+    return { switches: document.querySelectorAll('.switch').length, knobs: document.querySelectorAll('.knob').length, inside: inside('.switch') && inside('.knob') && inside('.meters'),
+             flowing: [...document.querySelectorAll('canvas')].filter((c) => getComputedStyle(c).position !== 'absolute').length }
+  })
+  check('four switches, four knobs and the meters are inside the window', layout.switches === 4 && layout.knobs === 4 && layout.inside)
+  check('no canvas takes part in layout', layout.flowing === 0, `${layout.flowing} in the flow`)
   check('the robot says what it is doing', (await page.$eval('.bay-line', (e) => e.textContent)).includes('96 BPM'))
   await page.screenshot({ path: join(out, 'playing.png') })
 

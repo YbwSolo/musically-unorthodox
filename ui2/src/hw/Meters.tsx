@@ -48,7 +48,7 @@ export function Meters() {
 
   return (
     <div className="meters">
-      <canvas ref={canvas} className="meter-leds" aria-label="Left level, right level and gain reduction" />
+      <div className="meter-well"><canvas ref={canvas} className="meter-leds" aria-label="Left level, right level and gain reduction" /></div>
       <div className="meter-legends"><span>L</span><span>R</span><span>GR</span></div>
       <div className="meter-reads">
         <div><span className="legend">LUFS</span><span className="lcd lcd-small" ref={lufs}>--.-</span></div>
