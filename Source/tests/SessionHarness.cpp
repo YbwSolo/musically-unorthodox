@@ -972,6 +972,33 @@ int main()
                 reopened.setStateInformation (old.getData(), (int) old.getSize());
                 check (reopened.getCurrentTab() == 6, "A song saved by an earlier build reopens on the same tab", "tab " + juce::String (reopened.getCurrentTab()));
             }
+
+            // the sound engine generation travels with the song: a new instance is on the newest, a reopened song
+            // stays on the one it was saved with, and a song from before 2.0 (no figure saved) stays on engine 1
+            {
+                MUProcessor fresh;
+                const bool freshNewest = fresh.getEngineVersion() == kEngineNewest && fresh.getBandSettings (0).design == kEngineNewest;
+                const bool kept = reopened.getEngineVersion() == vocal->getEngineVersion();
+                bool oldStaysOld = false, oldShape = false;
+                if (auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), (int) saved.getSize()))
+                {
+                    xml->removeAttribute ("engine");
+                    juce::MemoryBlock old;
+                    juce::AudioProcessor::copyXmlToBinary (*xml, old);
+                    MUProcessor before;
+                    before.setPlayConfigDetails (2, 2, fs, block);
+                    before.prepareToPlay (fs, block);
+                    before.setStateInformation (old.getData(), (int) old.getSize());
+                    oldStaysOld = before.getEngineVersion() == 1;
+                    oldShape = before.getBandSettings (0).design == 1;
+                    // and saving it again does not quietly move it to the new engine
+                    juce::MemoryBlock again; before.getStateInformation (again);
+                    MUProcessor twice; twice.setStateInformation (again.getData(), (int) again.getSize());
+                    oldStaysOld = oldStaysOld && twice.getEngineVersion() == 1;
+                }
+                check (freshNewest && kept && oldStaysOld && oldShape, "A song saved before the 2.0 engine keeps the engine it was mixed on; new instances start on the newest",
+                       "new " + juce::String (fresh.getEngineVersion()) + ", reopened " + juce::String (reopened.getEngineVersion()) + ", pre-2.0 song " + juce::String (oldStaysOld ? 1 : 0));
+            }
         }
         vocal->clearGraph();
         vocal->setParam (ids::tuneMode, 0.0f); vocal->setParam (ids::tuneOn, 0.0f);

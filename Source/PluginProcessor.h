@@ -66,6 +66,9 @@ struct CheckItem
 //   trim -> tune -> gate -> EQ -> compressor -> de-esser -> smooth -> saturation -> rider -> vocal space
 //        -> doubler + harmony + shift (side by side, all hearing the clean voice) -> phone -> lo-fi -> motion -> chop
 //        -> delay -> reverb -> stereo -> output -> [tracks: peak guard] [master: auto trim -> maximizer] -> metering
+/** 1 = every build up to 2.0. 2 = bells and shelves that keep their shape to the top of the range; 8x oversampled saturation. */
+static constexpr int kEngineNewest = 2;
+
 class MUProcessor : public juce::AudioProcessor,
                     public SessionClient,
                     private juce::Timer
@@ -218,6 +221,11 @@ public:
     int getInstanceNumber() const { return instanceNumber; }
     juce::String getTrackName() const { return trackName; }
     bool isMasterInstance() const { return getEffectiveRole() == Role::Master; }
+    /** the sound engine generation this instance runs (see kEngineNewest), and moving a song to another one */
+    int getEngineVersion() const noexcept { return engineVersion.load(); }
+    void setEngineVersion (int v) noexcept { engineVersion.store (juce::jlimit (1, kEngineNewest, v)); }
+    /** the saturator switched off but still on this instance's engine, so its delay does not change */
+    SaturatorSettings saturatorOff() const noexcept { SaturatorSettings s; s.quality = engineVersion.load(); return s; }
     float getMasterAutoTrimDb() const { return masterTrimDb.load(); }
     bool isAutoLevelHeld() const { return autoLevelHeld.load(); }     // the limiter is at its sensible maximum, so the target was not chased further
     juce::String getCurrentPresetName() const { return currentPreset; }
@@ -476,6 +484,9 @@ private:
     using AF = std::atomic<float>*;
     AF pRole = nullptr, pBypass = nullptr, pTrim = nullptr, pOut = nullptr, pAutoBal = nullptr;
     std::atomic<bool> trimBeforeChain { false };
+    // Which generation of the sound engine this instance runs. A song saved before 2.0 has no figure and keeps
+    // engine 1, so it sounds exactly as it did; a new instance starts on the newest. See docs in tools/soundlab.
+    std::atomic<int> engineVersion { kEngineNewest };
     BandArray measuredThroughEq {};       // what the EQ was doing, band by band, while the long-term spectrum was being measured
     void noteEqForMeasurement();
     void restartSpectrumAverage();

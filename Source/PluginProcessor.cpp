@@ -202,6 +202,7 @@ void MUProcessor::pullParameters()
 
     SaturatorSettings s;
     s.enabled = pSatOn->load() > 0.5f; s.driveDb = pSatDrive->load(); s.mix = pSatMix->load() * 0.01f; s.type = (int) pSatType->load();
+    s.quality = engineVersion.load();
     saturator.setSettings (s);
 
     RiderSettings r;
@@ -448,7 +449,7 @@ void MUProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
             else smoother.process (buffer);
         }
 
-        if (deltaOnly) saturator.setSettings ({});     // delay only, so timing stays the same while auditioning
+        if (deltaOnly) saturator.setSettings (saturatorOff());     // delay only, so timing stays the same while auditioning
         saturator.process (buffer);
 
         if (! deltaOnly)
@@ -514,7 +515,7 @@ void MUProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
     {
         // keep the latency-bearing stages running so bypass does not shift timing
         tuner.process (buffer, true);
-        saturator.setSettings ({});
+        saturator.setSettings (saturatorOff());
         saturator.process (buffer);
         if (master) mixMeter.process (buffer);
         clipper.setEnabled (false);
@@ -587,7 +588,7 @@ void MUProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::
     clipper.setActive (getEffectiveRole() == Role::Master);
     clipper.setEnabled (false);
     tuner.process (buffer, true);
-    saturator.setSettings ({});
+    saturator.setSettings (saturatorOff());
     saturator.process (buffer);
     clipper.process (buffer);
     maximizer.process (buffer);
@@ -2715,6 +2716,7 @@ EQBandSettings MUProcessor::getBandSettings (int b) const
     s.rangeDb = bp.range->load();
     s.slope = (int) bp.slope->load();
     s.mode = (ChannelMode) (int) bp.mode->load();
+    s.design = engineVersion.load();
     return s;
 }
 
@@ -2758,6 +2760,7 @@ void MUProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("version", MU_VERSION_STRING, nullptr);
     state.setProperty ("uiTabs", 8, nullptr);
     state.setProperty ("trimAfter", ! trimBeforeChain.load(), nullptr);
+    state.setProperty ("engine", engineVersion.load(), nullptr);
     // the level the master has arrived at, so that a project that is opened again (or bounced straight away)
     // starts at that level and does not have to find it again over the first seconds of the song
     if (isMasterInstance() && std::abs (masterTrimDb.load()) > 0.001f)
@@ -2783,6 +2786,8 @@ void MUProcessor::setStateInformation (const void* data, int sizeInBytes)
             auto tree = juce::ValueTree::fromXml (*xml);
             apvts.replaceState (tree);
             autoBalanceMode = (bool) tree.getProperty ("autoBalanceMode", false);
+            // a song saved before the 2.0 engine has no figure here: it keeps the engine it was mixed on
+            engineVersion.store (juce::jlimit (1, kEngineNewest, (int) tree.getProperty ("engine", 1)));
             // A song saved before these controls existed was tuned without them: keep it that way.
             bool hasSlides = false;
             for (int i = 0; i < tree.getNumChildren(); ++i) hasSlides = hasSlides || tree.getChild (i).getProperty ("id").toString() == ids::tuneSlides;

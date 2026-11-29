@@ -257,6 +257,12 @@ if(MU_BUILD_TESTS)
     target_compile_definitions(MUVoiceLab PRIVATE JUCE_STANDALONE_APPLICATION=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODULE_AVAILABLE_juce_dsp=1)
     target_link_libraries(MUVoiceLab PRIVATE juce::juce_dsp juce::juce_audio_basics juce::juce_core juce::juce_recommended_config_flags)
 
+    # The Sound Lab: one processor at a time, any sample rate, for tools/soundlab/audit.py.
+    add_executable(MUSoundLab Source/tests/SoundLab.cpp Source/dsp/SpectrumAnalyzer.cpp ${MU_DSP_SOURCES})
+    target_include_directories(MUSoundLab PRIVATE Source)
+    target_compile_definitions(MUSoundLab PRIVATE JUCE_STANDALONE_APPLICATION=1 JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODULE_AVAILABLE_juce_dsp=1)
+    target_link_libraries(MUSoundLab PRIVATE juce::juce_dsp juce::juce_audio_basics juce::juce_core juce::juce_recommended_config_flags)
+
     add_executable(MUTempoLab Source/tests/TempoLab.cpp)
     target_compile_definitions(MUTempoLab PRIVATE JUCE_STANDALONE_APPLICATION=1 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_MODULE_AVAILABLE_juce_dsp=1)
     target_link_libraries(MUTempoLab PRIVATE juce::juce_dsp juce::juce_audio_basics juce::juce_core juce::juce_recommended_config_flags)
