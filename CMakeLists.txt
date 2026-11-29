@@ -3,6 +3,12 @@ cmake_minimum_required(VERSION 3.22)
 # Version is <base>.<build number>. CI passes its run number as the build, so every release has a higher
 # plugin version than the last one: hosts re-scan it and the in-plugin updater can tell which is newer.
 set(MU_VERSION_BASE "0.5")
+# MU 2.0 preview: a build that installs beside the released plugin under its own name and codes, so both can be
+# open in one session and a preview can never replace what students use.
+option(MU_PREVIEW "Build the MU 2.0 preview (own name, plugin codes and version line)" OFF)
+if(MU_PREVIEW)
+    set(MU_VERSION_BASE "2.0")
+endif()
 set(MU_BUILD_NUMBER "0" CACHE STRING "Build number (CI run number); 0 for local builds")
 set(MU_UPDATE_BASE_URL "https://github.com/YbwSolo/musically-unorthodox/releases/latest/download" CACHE STRING "Where the plugin looks for latest.json")
 project(MusicallyUnorthodox VERSION ${MU_VERSION_BASE}.${MU_BUILD_NUMBER} LANGUAGES C CXX)
@@ -15,6 +21,18 @@ set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "")
 option(MU_BUILD_TESTS "Build the DSP test runner" ON)
 option(MU_LTO "Link-time optimisation (slower builds, faster plugin)" ON)
 option(MU_COPY_AFTER_BUILD "Copy the built plugin into the system plugin folders" ON)
+option(MU_REQUIRE_UI2 "Fail the build if the 2.0 web interface has not been built (ui2/dist)" OFF)
+if(MU_PREVIEW)
+    set(MU_PRODUCT_NAME "MU 2 Preview")
+    set(MU_PLUGIN_CODE Mux2)
+    set(MU_BUNDLE_ID "com.musicallyunorthodox.mu2preview")
+    set(MU_PREVIEW_DEF 1)
+else()
+    set(MU_PRODUCT_NAME "Musically Unorthodox")
+    set(MU_PLUGIN_CODE Muxa)
+    set(MU_BUNDLE_ID "com.musicallyunorthodox.mixassistant")
+    set(MU_PREVIEW_DEF 0)
+endif()
 
 # JUCE: use a local checkout if JUCE_DIR is given, otherwise fetch it.
 if(DEFINED JUCE_DIR AND EXISTS "${JUCE_DIR}/CMakeLists.txt")
@@ -37,6 +55,25 @@ juce_add_binary_data(MUAssets SOURCES
     Assets/fonts/Inter-Regular.ttf
     Assets/fonts/Inter-SemiBold.ttf)
 
+# MU 2.0: the web interface. It is built with npm into ui2/dist (see ui2/README.md); that folder is packed into
+# one zip here and carried inside the plugin, so nothing is ever fetched from the internet.
+set(MU_HAS_UI2_PACK 0)
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ui2/dist/index.html")
+    set(MU_UI2_ZIP "${CMAKE_BINARY_DIR}/mu2_ui.zip")
+    file(GLOB_RECURSE MU_UI2_FILES CONFIGURE_DEPENDS RELATIVE "${CMAKE_CURRENT_SOURCE_DIR}/ui2/dist" "${CMAKE_CURRENT_SOURCE_DIR}/ui2/dist/*")
+    execute_process(COMMAND ${CMAKE_COMMAND} -E tar cf "${MU_UI2_ZIP}" --format=zip -- ${MU_UI2_FILES}
+                    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/ui2/dist" RESULT_VARIABLE MU_UI2_ZIP_RESULT)
+    if(NOT MU_UI2_ZIP_RESULT EQUAL 0)
+        message(FATAL_ERROR "Could not pack the 2.0 interface")
+    endif()
+    juce_add_binary_data(MU2Web HEADER_NAME MU2WebData.h NAMESPACE MU2WebData SOURCES "${MU_UI2_ZIP}")
+    set(MU_HAS_UI2_PACK 1)
+elseif(MU_REQUIRE_UI2)
+    message(FATAL_ERROR "ui2/dist is missing: run 'npm ci && npm run build' in ui2 first")
+else()
+    message(STATUS "MU 2.0 interface not built (ui2/dist missing): this build has the classic interface only")
+endif()
+
 # MIDI in: Harmony can follow chords played on a keyboard. An Audio Unit effect is never sent MIDI by Logic (that
 # takes a separate "MIDI-controlled effect" plugin), so it is only switched on where the format can use it.
 if(WIN32)
@@ -48,11 +85,14 @@ endif()
 juce_add_plugin(MusicallyUnorthodox
     COMPANY_NAME "Musically Unorthodox"
     COMPANY_WEBSITE "https://musicallyunorthodox.com"
-    BUNDLE_ID "com.musicallyunorthodox.mixassistant"
+    BUNDLE_ID "${MU_BUNDLE_ID}"
     PLUGIN_MANUFACTURER_CODE Muno
-    PLUGIN_CODE Muxa
+    PLUGIN_CODE ${MU_PLUGIN_CODE}
     FORMATS AU VST3 Standalone
-    PRODUCT_NAME "Musically Unorthodox"
+    PRODUCT_NAME "${MU_PRODUCT_NAME}"
+    PLUGIN_NAME "${MU_PRODUCT_NAME}"
+    NEEDS_WEB_BROWSER TRUE
+    NEEDS_WEBVIEW2 TRUE
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT ${MU_MIDI_INPUT}
     NEEDS_MIDI_OUTPUT FALSE
@@ -135,12 +175,17 @@ target_sources(MusicallyUnorthodox PRIVATE
     Source/learn/CourseBeat.cpp
     Source/learn/CourseDaw.cpp
     Source/learn/CourseMixing.cpp
-    Source/ui/SettingsPanel.cpp)
+    Source/ui/SettingsPanel.cpp
+    Source/ui2/Bridge.cpp
+    Source/ui2/WebEditor.cpp)
 
 target_include_directories(MusicallyUnorthodox PRIVATE Source)
 
 target_compile_definitions(MusicallyUnorthodox PUBLIC
-    JUCE_WEB_BROWSER=0
+    JUCE_WEB_BROWSER=1
+    JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1
+    MU_PREVIEW=${MU_PREVIEW_DEF}
+    MU_HAS_UI2_PACK=${MU_HAS_UI2_PACK}
     JUCE_USE_CURL=0
     JUCE_VST3_CAN_REPLACE_VST2=0
     JUCE_DISPLAY_SPLASH_SCREEN=0
@@ -152,14 +197,29 @@ target_compile_definitions(MusicallyUnorthodox PUBLIC
 target_link_libraries(MusicallyUnorthodox PRIVATE
     MUAssets
     juce::juce_audio_utils
+    juce::juce_gui_extra
     juce::juce_dsp
     juce::juce_cryptography
     PUBLIC
     juce::juce_recommended_config_flags
     juce::juce_recommended_warning_flags)
+if(MU_HAS_UI2_PACK)
+    target_link_libraries(MusicallyUnorthodox PRIVATE MU2Web)
+endif()
 if(MU_LTO)
     target_link_libraries(MusicallyUnorthodox PUBLIC juce::juce_recommended_lto_flags)
 endif()
+
+# The test programs that open real plugin instances build the JUCE modules again for themselves, so they need what
+# the web view needs to compile: the WebKit headers on Linux, the WebView2 package on Windows.
+function(mu_harness_web target)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_link_libraries(${target} PRIVATE juce::pkgconfig_JUCE_BROWSER_LINUX_DEPS)
+        juce_link_with_embedded_linux_subprocess(${target})
+    elseif(WIN32)
+        target_link_libraries(${target} PRIVATE juce::juce_webview2)
+    endif()
+endfunction()
 
 if(MU_BUILD_TESTS)
     add_executable(MUTests
@@ -208,10 +268,12 @@ if(MU_BUILD_TESTS)
     add_executable(MUMixLab Source/tests/MixLab.cpp)
     target_include_directories(MUMixLab PRIVATE Source)
     target_link_libraries(MUMixLab PRIVATE MusicallyUnorthodox MUAssets juce::juce_audio_utils juce::juce_dsp)
+    mu_harness_web(MUMixLab)
     target_compile_definitions(MUMixLab PRIVATE JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
     add_executable(MUMasterLab Source/tests/MasterLab.cpp)
     target_include_directories(MUMasterLab PRIVATE Source)
     target_link_libraries(MUMasterLab PRIVATE MusicallyUnorthodox MUAssets juce::juce_audio_utils juce::juce_dsp)
+    mu_harness_web(MUMasterLab)
     target_compile_definitions(MUMasterLab PRIVATE JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 endif()
 
@@ -219,6 +281,7 @@ if(MU_BUILD_TESTS)
     add_executable(MUSession Source/tests/SessionHarness.cpp)
     target_include_directories(MUSession PRIVATE Source)
     target_link_libraries(MUSession PRIVATE MusicallyUnorthodox MUAssets juce::juce_audio_utils juce::juce_dsp)
+    mu_harness_web(MUSession)
     target_compile_definitions(MUSession PRIVATE JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
 endif()
 
@@ -233,8 +296,18 @@ if(MU_BUILD_TESTS)
 endif()
 
 if(MU_BUILD_TESTS)
+    # MU 2.0: the bridge without a browser ("bridge"), and real editors with the system's web view ("web").
+    add_executable(MUWebCheck Source/tests/WebCheck.cpp)
+    target_include_directories(MUWebCheck PRIVATE Source)
+    target_link_libraries(MUWebCheck PRIVATE MusicallyUnorthodox MUAssets juce::juce_audio_utils juce::juce_dsp)
+    mu_harness_web(MUWebCheck)
+    target_compile_definitions(MUWebCheck PRIVATE JUCE_STANDALONE_APPLICATION=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+endif()
+
+if(MU_BUILD_TESTS)
     add_executable(MUPreview Source/tests/PreviewHarness.cpp)
     target_include_directories(MUPreview PRIVATE Source)
     target_link_libraries(MUPreview PRIVATE MusicallyUnorthodox MUAssets juce::juce_audio_utils juce::juce_dsp)
+    mu_harness_web(MUPreview)
     target_compile_definitions(MUPreview PRIVATE JUCE_STANDALONE_APPLICATION=1)
 endif()

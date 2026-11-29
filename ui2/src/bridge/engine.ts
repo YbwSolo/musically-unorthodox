@@ -1,0 +1,138 @@
+import { useSyncExternalStore } from 'react'
+import { connect, type Backend } from './backend'
+import { PROTOCOL, SILENT_FRAME, type EqState, type Frame, type Hello, type Options, type ParamMeta, type ParamValue, type SlowState, type Spec } from './protocol'
+
+// What the page knows about the engine, kept in one place.
+//
+// Fast things (the frame, the spectrum) are plain fields that the drawing loops read whenever they draw: thirty
+// messages a second must not cause thirty React renders. Slow things (parameters, the EQ, the state) notify the
+// components that use them.
+type Listener = () => void
+
+class Engine {
+  backend: Backend
+  hello: Hello | null = null
+  frame: Frame = SILENT_FRAME
+  frameAt = 0                 // performance.now() when the last frame arrived
+  frames = 0
+  spec: Spec | null = null
+  specVersion = 0
+  eq: EqState | null = null
+  state: SlowState | null = null
+  paused = false
+  lastError = ''
+  options: Options = { fps: 60, quality: 1, bot: 1 }
+  size = 1                    // window size: 0 compact, 1 standard, 2 large
+  meta = new Map<string, ParamMeta>()
+  values = new Map<string, ParamValue>()
+  /** the parameter the person touched last, and when: the robot looks at what you are doing */
+  touched = { id: '', at: 0 }
+
+  private listeners = new Map<string, Set<Listener>>()
+  private held = new Set<string>()
+  private wanted = new Set<string>()
+  private subscribeTimer = 0
+
+  constructor() {
+    this.backend = connect()
+    const b = this.backend
+    b.on('mu:hello', (h) => {
+      this.hello = h
+      this.options = { ...h.options }
+      this.size = h.size
+      this.notify('hello'); this.notify('options')
+      if (this.wanted.size) b.call({ op: 'subscribe', ids: [...this.wanted] })
+    })
+    b.on('mu:params', (p) => {
+      if (p.meta) for (const [id, m] of Object.entries(p.meta)) this.meta.set(id, m)
+      for (const [id, v] of Object.entries(p.values)) {
+        // while a control is held the hand decides its position (an echo arriving late would tug it back), but the
+        // engine's figure and wording are still shown
+        const cur = this.values.get(id)
+        this.values.set(id, this.held.has(id) && cur ? [v[0], cur[1], v[2]] : v)
+        this.notify('p:' + id)
+      }
+    })
+    b.on('mu:frame', (f) => { this.frame = f; this.frameAt = performance.now(); this.frames++ })
+    b.on('mu:spec', (s) => { this.spec = s; this.specVersion++ })
+    b.on('mu:eq', (e) => { this.eq = e; this.notify('eq') })
+    b.on('mu:state', (s) => { this.state = s; this.notify('state') })
+    b.on('mu:error', (e) => { this.lastError = `${e.op}: ${e.why}`; this.notify('error') })
+    b.on('mu:pause', (p) => { this.paused = p.on; this.notify('paused') })
+    b.call({ op: 'hello', proto: PROTOCOL })
+  }
+
+  subscribe(key: string, fn: Listener) {
+    let set = this.listeners.get(key)
+    if (!set) this.listeners.set(key, (set = new Set()))
+    set.add(fn)
+    return () => { set!.delete(fn) }
+  }
+  private notify(key: string) { this.listeners.get(key)?.forEach((fn) => fn()) }
+
+  /** Ask the engine for these parameters. Requests made in the same moment go out as one message. */
+  want(ids: string[]) {
+    let added = false
+    for (const id of ids) if (!this.wanted.has(id)) { this.wanted.add(id); added = true }
+    if (!added || this.subscribeTimer) return
+    this.subscribeTimer = window.setTimeout(() => {
+      this.subscribeTimer = 0
+      if (this.hello) this.backend.call({ op: 'subscribe', ids: [...this.wanted] })
+    }, 0)
+  }
+
+  begin(id: string) {
+    if (this.held.has(id)) return
+    this.held.add(id)
+    this.touched = { id, at: performance.now() }
+    this.backend.call({ op: 'begin', id })
+  }
+  end(id: string) {
+    if (!this.held.delete(id)) return
+    this.backend.call({ op: 'end', id })
+  }
+  /** Set from a position between 0 and 1. The shown value follows the hand at once; the engine's own figure replaces it when the control is let go. */
+  setNorm(id: string, n: number) {
+    n = Math.min(1, Math.max(0, n))
+    const cur = this.values.get(id)
+    if (cur) { this.values.set(id, [cur[0], n, cur[2]]); this.notify('p:' + id) }
+    this.touched = { id, at: performance.now() }
+    this.backend.call({ op: 'set', id, n })
+  }
+  /** Set in real units (Hz, dB). */
+  setReal(id: string, v: number) {
+    const cur = this.values.get(id)
+    if (cur) { this.values.set(id, [v, cur[1], cur[2]]); this.notify('p:' + id) }
+    this.touched = { id, at: performance.now() }
+    this.backend.call({ op: 'set', id, v })
+  }
+  /** One complete change: press, set, release. */
+  tap(id: string, v: number) { this.begin(id); this.setReal(id, v); this.end(id) }
+
+  setOption(key: keyof Options, value: number) {
+    this.options = { ...this.options, [key]: value }
+    this.notify('options')
+    this.backend.call({ op: 'option', key, value })
+  }
+  setSize(value: number) { this.size = value; this.notify('options'); this.backend.call({ op: 'size', value }) }
+  goClassic() { this.backend.call({ op: 'interface', value: 'classic' }) }
+  reportStats(data: Record<string, unknown>) { this.backend.call({ op: 'stats', data }) }
+}
+
+export const engine = new Engine()
+// reachable from outside the page's own code, for the plugin's web check and for looking at things by hand
+;(window as unknown as { __muEngine?: Engine }).__muEngine = engine
+
+function useKey<T>(key: string, read: () => T): T {
+  return useSyncExternalStore((fn) => engine.subscribe(key, fn), read)
+}
+export const useHello = () => useKey('hello', () => engine.hello)
+export const useSlowState = () => useKey('state', () => engine.state)
+export const useEq = () => useKey('eq', () => engine.eq)
+export const useOptions = () => useKey('options', () => engine.options)
+export const useSize = () => useKey('options', () => engine.size)
+export const usePaused = () => useKey('paused', () => engine.paused)
+export function useParam(id: string): { value: ParamValue | undefined; meta: ParamMeta | undefined } {
+  const value = useKey('p:' + id, () => engine.values.get(id))
+  return { value, meta: engine.meta.get(id) }
+}

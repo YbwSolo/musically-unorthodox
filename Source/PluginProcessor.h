@@ -84,7 +84,11 @@ public:
     void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
+   #if MU_PREVIEW
+    const juce::String getName() const override { return "MU 2 Preview"; }
+   #else
     const juce::String getName() const override { return "Musically Unorthodox"; }
+   #endif
     // MIDI reaches the plugin only where the format allows an effect to have it: VST3 and the standalone app on
     // Windows. An Audio Unit effect in Logic is never sent MIDI, so on a Mac the chords come from the grid.
    #if JUCE_WINDOWS
@@ -169,6 +173,9 @@ public:
     const Reverb& getReverb() const { return reverb; }
     double getHostBpm() const { return hostBpm.load(); }
     bool hasHostTempo() const { return hostTempoKnown.load(); }
+    // where the song is, in quarter notes, when the host says (MU 2.0: the robot keeps time with it)
+    bool hasHostBeats() const { return hostBeatsKnown.load (std::memory_order_relaxed); }
+    double getHostBeats() const { return hostBeats.load (std::memory_order_relaxed); }
     bool isStereoOut() const { return getTotalNumOutputChannels() > 1; }
     const Echo& getEcho() const { return echo; }
     const PitchFX& getPitchFX() const { return pitchFx; }
@@ -437,6 +444,8 @@ private:
     bool captureSeen = false;
     std::atomic<double> hostBpm { 120.0 };
     std::atomic<bool> hostTempoKnown { false };
+    std::atomic<bool> hostBeatsKnown { false };
+    std::atomic<double> hostBeats { 0.0 };
     juce::AudioBuffer<float> deltaBuffer;
     juce::SmoothedValue<float> trimGain { 1.0f }, outGain { 1.0f }, masterTrimGain { 1.0f };
     std::atomic<float> masterTrimDb { 0.0f };

@@ -15,6 +15,7 @@
 #include "ui/LearnPage.h"
 #include "ui/BrainPage.h"
 #include "ui/SettingsPanel.h"
+#include "ui2/WebEditor.h"
 
 namespace mu
 {
@@ -27,6 +28,11 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     LearnPage& getLearnPage() { return learnPage; }       // so the preview harness can open a lesson
+    // MU 2.0: the web interface replaces everything in the window while it is on; the classic one is still here
+    // underneath and comes back at once. Which one opens is remembered per computer.
+    void setInterface (bool useWeb);
+    bool isWebInterface() const { return web != nullptr; }
+    mu2::WebEditor* getWebEditor() { return web.get(); }
 
 private:
     void timerCallback() override;
@@ -50,6 +56,7 @@ private:
     LearnPage learnPage;
     BrainPage brainPage;
     SettingsPanel settings;
+    std::unique_ptr<mu2::WebEditor> web;
     int tab = 0;
     float pageAnim = 1.0f, slideFrom = 0.0f;
     double lastTick = 0.0;

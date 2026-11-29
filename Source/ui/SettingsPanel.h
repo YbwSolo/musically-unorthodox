@@ -14,6 +14,8 @@ public:
     void refresh();
     std::function<void (float)> onScaleChanged;
     std::function<void()> onClose;
+    std::function<void()> onTryNewInterface;      // MU 2.0: shown only when this build and this computer can show it
+    void setNewInterfaceOffered (bool offered) { tryNewButton.setVisible (offered); }
 
 private:
     MUProcessor& proc;
@@ -23,7 +25,7 @@ private:
     Segmented sizeSwitch { juce::StringArray { "Compact", "Standard", "Large" } };
     ParamToggle takePart, guard;
     juce::ToggleButton lowLatency;
-    juce::TextButton closeButton, resetButton, checkButton, installButton, aiButton, aiRemove;
+    juce::TextButton closeButton, resetButton, checkButton, installButton, aiButton, aiRemove, tryNewButton;
     juce::OwnedArray<juce::Slider> offsetSliders;
     std::vector<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>> offsetAtts;
     std::vector<std::pair<juce::String, juce::Rectangle<int>>> labels;

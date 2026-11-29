@@ -1,0 +1,102 @@
+// The messages that cross between the page and the audio engine. This file mirrors Source/ui2/Bridge.h:
+// change one and the other must change with it (PROTOCOL goes up when an old page could no longer talk to a
+// new engine).
+export const PROTOCOL = 1
+
+/** [value in real units, value from 0 to 1 as the host sees it, the value as text] */
+export type ParamValue = [real: number, norm: number, text: string]
+
+export interface ParamMeta {
+  name: string
+  unit: string
+  min: number
+  max: number
+  def: number
+  defN: number
+  kind: 'float' | 'choice' | 'bool'
+  choices?: string[]
+}
+
+export interface Options { fps: number; quality: number; bot: number }
+
+export interface Hello {
+  proto: number
+  version: string
+  build: number
+  preview: boolean
+  platform: string
+  eqBands: number
+  curvePoints: number
+  curveHz: [number, number]
+  size: number
+  options: Options
+}
+
+/** Sent about thirty times a second while the window is showing. Levels are in dB, reductions are positive dB. */
+export interface Frame {
+  t: number
+  pk: [number, number]
+  mo: number
+  st: number
+  tp: number
+  clip: boolean
+  gr: [comp: number, deEsser: number, limiter: number]
+  play: boolean
+  bpm: number
+  bpmKnown: boolean
+  beats: number | null
+  secs: number
+  note: number
+  sound: boolean
+}
+
+export interface EqBand { on: boolean; type: number; f: number; g: number; q: number; dyn: boolean }
+export interface EqState { on: boolean; fs: number; bands: EqBand[]; curve: number[] }
+export interface Spec { pre: number[]; post: number[] }
+
+export interface SlowState {
+  role: string
+  roleName: string
+  master: boolean
+  bypass: boolean
+  preset: string
+  sound: string
+  finish: number
+  mastering: number
+  listening: boolean
+  tutorReady: boolean
+  tutorBusy: boolean
+  tutorAnswers: number
+  lessonsDone: number
+  track: string
+  instances: number
+}
+
+export type Call =
+  | { op: 'hello'; proto: number }
+  | { op: 'subscribe'; ids: string[] }
+  | { op: 'begin' | 'end'; id: string }
+  | { op: 'set'; id: string; n: number }
+  | { op: 'set'; id: string; v: number }
+  | { op: 'option'; key: keyof Options; value: number }
+  | { op: 'stats'; data: Record<string, unknown> }
+  | { op: 'size'; value: number }
+  | { op: 'interface'; value: 'classic' }
+
+export interface EngineEvents {
+  'mu:hello': Hello
+  'mu:params': { meta?: Record<string, ParamMeta>; values: Record<string, ParamValue>; unknown?: string[] }
+  'mu:frame': Frame
+  'mu:eq': EqState
+  'mu:spec': Spec
+  'mu:state': SlowState
+  'mu:error': { op: string; why: string }
+  'mu:pause': { on: boolean }
+}
+
+export const SILENT_FRAME: Frame = {
+  t: 0, pk: [-120, -120], mo: -120, st: -120, tp: -120, clip: false, gr: [0, 0, 0],
+  play: false, bpm: 120, bpmKnown: false, beats: null, secs: 0, note: 0, sound: false,
+}
+
+export const eqId = (band: number, what: 'On' | 'Type' | 'Freq' | 'Gain' | 'Q') => `eqB${band}${what}`

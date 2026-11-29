@@ -41,6 +41,9 @@ void Updater::checkNow()
 
 void Updater::autoCheck()
 {
+   #if MU_PREVIEW
+    return;      // a 2.0 preview installs beside the released plugin and must never offer to replace it
+   #endif
     if (currentBuild() <= 0 && buildOverride < 0) return;           // a local development build never nags
     const auto phase = getState().phase;
     if (phase != UpdateState::Phase::Idle) return;

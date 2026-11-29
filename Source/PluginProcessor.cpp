@@ -339,6 +339,8 @@ void MUProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
         }
     hostPlaying.store (playing && haveTime, std::memory_order_relaxed);
     if (haveTime) hostSeconds.store (seconds, std::memory_order_relaxed);
+    hostBeatsKnown.store (haveBeats, std::memory_order_relaxed);
+    if (haveBeats) hostBeats.store (quarterNotes, std::memory_order_relaxed);
     tuner.setTimeline (playing && haveTime, seconds);
     chop.setTimeline (playing && haveBeats, quarterNotes);
     {

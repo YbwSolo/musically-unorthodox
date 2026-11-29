@@ -58,6 +58,13 @@ Logic: Audio Units > Musically Unorthodox. Also installs the VST3 and a standalo
 Hover over any control and the bar along the bottom says what it does, when to use it and typical settings.
 The **Learn** tab is a course: see "Learn: a course in beat making" below.
 
+## MU 2.0 (experimental, on the `mu2` branch)
+
+A new interface is being built beside the current one: a web page inside the plugin window with a real-time 3D
+robot, talking to the same audio engine through a checked bridge. It is built as a separate plugin, "MU 2
+Preview", published as a pre-release, so the released plugin and its update feed are untouched. See
+[`ui2/README.md`](ui2/README.md) for how it is put together, built and tested.
+
 ## Learn: a course in beat making (builds 25 and 26)
 
 The Learn tab teaches making a beat from nothing, not only mixing. It opens on a home page with a card for each

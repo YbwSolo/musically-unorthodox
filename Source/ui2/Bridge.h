@@ -1,0 +1,107 @@
+#pragma once
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <functional>
+#include <map>
+#include <set>
+
+namespace mu { class MUProcessor; }
+
+// MU 2.0: the bridge between the audio engine and the web interface.
+//
+// The web page never touches the engine. It sends small messages ("calls"), each of which is checked here
+// before anything happens, and it is sent small messages back ("events"). Everything in this class runs on the
+// message thread: it reads the same atomics the old interface's meters read, and it changes parameters only
+// through juce::ParameterAttachment, so the host sees gestures and automation exactly as it does from a knob.
+//
+// The class knows nothing about web views. It is handed a function that delivers an event, which is what lets
+// the tests drive it without a browser.
+namespace mu2
+{
+inline constexpr int kProtocol = 1;
+
+// events, engine to page
+namespace ev
+{
+    inline const juce::Identifier hello  { "mu:hello" };    // answer to "hello": versions, options, what this build can do
+    inline const juce::Identifier params { "mu:params" };   // parameter descriptions (once per subscribe) and changed values
+    inline const juce::Identifier frame  { "mu:frame" };    // meters, transport, tempo, pitch: many times a second
+    inline const juce::Identifier eq     { "mu:eq" };       // the EQ's bands and its response curve, when they change
+    inline const juce::Identifier spec   { "mu:spec" };     // the spectrum before and after the chain
+    inline const juce::Identifier state  { "mu:state" };    // slow things: role, preset, assistant stages, tutor, lessons
+    inline const juce::Identifier error  { "mu:error" };    // a call that was refused, and why
+}
+// the one event the page sends
+inline const juce::Identifier kCall { "mu:call" };
+
+class Bridge
+{
+public:
+    using Emit = std::function<void (const juce::Identifier&, const juce::var&)>;
+
+    Bridge (mu::MUProcessor&, Emit);
+    ~Bridge();
+
+    // A message from the page. Returns false (and emits mu:error) if it was refused.
+    bool handle (const juce::var& message);
+
+    // Called from the editor's timer. Sends what is due: changed parameters at once, frames at the frame rate,
+    // the spectrum and the slow state less often. Sends nothing while paused.
+    void tick (double dtSeconds);
+
+    // The page is hidden or the window closed: stop sending, and close any gesture left open so the host is
+    // never left believing a control is still held.
+    void setPaused (bool shouldPause);
+    bool isPaused() const { return paused; }
+    void endAllGestures();
+
+    // The page asks to go back to the old interface; the editor decides what that means.
+    std::function<void()> onClassicRequested;
+    // The page asks for a window size (0 compact, 1 standard, 2 large). A web view covers the corner a native
+    // interface is dragged by, so the page offers the sizes itself.
+    std::function<void (int)> onSizeRequested;
+
+    // ---- for the tests and the diagnostics
+    int subscribedCount() const { return (int) attachments.size(); }
+    int openGestures() const { return (int) gesturing.size(); }
+    int refusedCalls() const { return refused; }
+    juce::var lastUiStats() const { return uiStats; }       // what the page last reported about its own drawing
+    int uiStatsCount() const { return statsSeen; }          // how many such reports have arrived
+    juce::var lastProbe() const { return probe; }           // a value the page was asked to send back (the web check uses it)
+    static constexpr int kCurvePoints = 96, kSpecPoints = 96, kMaxSubscriptions = 512;
+    static float curveHz (int i) { return 20.0f * std::pow (1000.0f, (float) i / (float) (kCurvePoints - 1)); }
+
+    juce::var buildHello() const;
+    juce::var buildFrame() const;
+    juce::var buildEq (juce::uint64* hashOut = nullptr) const;
+    juce::var buildSpec() const;
+    juce::var buildState() const;
+
+private:
+    struct Attached
+    {
+        juce::RangedAudioParameter* param = nullptr;
+        std::unique_ptr<juce::ParameterAttachment> attachment;
+    };
+    bool refuse (const juce::String& op, const juce::String& why);
+    bool subscribe (const juce::var& ids);
+    Attached* find (const juce::var& id);
+    juce::var describe (juce::RangedAudioParameter&) const;
+    static juce::var valueOf (juce::RangedAudioParameter&);
+    void flushParams();
+
+    mu::MUProcessor& proc;
+    Emit emit;
+    std::map<juce::String, Attached> attachments;
+    std::set<juce::String> gesturing, dirty;
+    bool paused = false, greeted = false;
+    int refused = 0;
+    double sinceFrame = 0.0, sinceSpec = 0.0, sinceState = 0.0, sinceEq = 0.0;
+    juce::uint64 lastEqHash = 0;
+    juce::String lastState;
+    juce::var uiStats, probe;
+    int statsSeen = 0;
+    int frameHz = 30;
+    JUCE_DECLARE_WEAK_REFERENCEABLE (Bridge)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Bridge)
+};
+}

@@ -1,0 +1,265 @@
+import * as THREE from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
+import type { Frame } from '../bridge/protocol'
+import { grooveTime, type BaseClip, type BotOutput, type OneShot } from './brain'
+import { Visor } from './visor'
+
+// The robot's room and the robot in it, drawn in real time with WebGL.
+//
+// The model is an ordinary rigged GLB: a skinned mesh, a skeleton and named animation clips. Everything here
+// works from the names listed in ui2/README.md, so the placeholder can be replaced by the real character
+// without touching this file. Clips are blended by the animation mixer; on top of them the head is turned
+// towards the pointer and a few lights follow the sound.
+
+const YELLOW = 0xfbf20d
+const ONE_SHOTS: OneShot[] = ['Wave', 'Flinch', 'Cheer', 'IdleStretch']
+
+export interface SceneInfo { renderer: string; calls: number; triangles: number; clips: string[]; joints: number }
+
+export class RobotScene {
+  private renderer: THREE.WebGLRenderer
+  private scene = new THREE.Scene()
+  private camera = new THREE.PerspectiveCamera(30, 1, 0.1, 30)
+  private mixer: THREE.AnimationMixer | null = null
+  private actions = new Map<string, THREE.AnimationAction>()
+  private base: BaseClip | null = null
+  private shot: THREE.AnimationAction | null = null
+  private head: THREE.Object3D | null = null
+  private chest: THREE.Object3D | null = null
+  private antenna: THREE.Object3D | null = null
+  private model: THREE.Object3D | null = null
+  private glow: THREE.MeshStandardMaterial[] = []
+  private visor = new Visor()
+  private visorTexture: THREE.CanvasTexture
+  private ring: THREE.MeshStandardMaterial
+  private meterLeds: THREE.MeshStandardMaterial[] = []
+  private key: THREE.DirectionalLight
+  private rim: THREE.PointLight
+  private env: THREE.Texture
+  private clipNames: string[] = []
+  private joints = 0
+  private lookQ = new THREE.Quaternion()
+  private euler = new THREE.Euler()
+  private meterLevel = 0
+
+  constructor(canvas: HTMLCanvasElement, private quality: number) {
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: quality > 0, alpha: false, powerPreference: 'default' })
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace
+    // a tone curve that keeps strong colours strong: the yellow has to stay MU yellow under bright light
+    this.renderer.toneMapping = THREE.NeutralToneMapping
+    this.renderer.toneMappingExposure = 0.95
+    this.renderer.shadowMap.enabled = quality > 0
+
+    this.scene.background = new THREE.Color(0x060607)
+    this.scene.fog = new THREE.Fog(0x060607, 4.2, 8)
+    // reflections come from a small generated studio, so metal and gloss have something to reflect and no
+    // picture file has to be shipped
+    const pmrem = new THREE.PMREMGenerator(this.renderer)
+    this.env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture
+    pmrem.dispose()
+    this.scene.environment = this.env
+    this.scene.environmentIntensity = 0.42
+
+    this.camera.position.set(0, 0.98, 3.75)
+    this.camera.lookAt(0, 0.84, 0)
+
+    this.key = new THREE.DirectionalLight(0xfff6e8, 1.9)
+    this.key.position.set(1.8, 3.4, 2.6)
+    if (quality > 0) {
+      this.key.castShadow = true
+      this.key.shadow.mapSize.set(1024, 1024)
+      const c = this.key.shadow.camera
+      c.left = -1.4; c.right = 1.4; c.top = 2; c.bottom = -0.4; c.near = 0.5; c.far = 9
+      this.key.shadow.bias = -0.0005
+    }
+    this.scene.add(this.key, new THREE.HemisphereLight(0xb8c4ff, 0x15130a, 0.18))
+    this.rim = new THREE.PointLight(YELLOW, 6, 6, 1.6)
+    this.rim.position.set(-1.3, 1.5, -0.7)
+    this.scene.add(this.rim)
+
+    this.ring = new THREE.MeshStandardMaterial({ color: 0x0a0a0a, emissive: YELLOW, emissiveIntensity: 0.6, roughness: 0.4 })
+    this.buildRoom()
+
+    this.visorTexture = new THREE.CanvasTexture(this.visor.canvas)
+    this.visorTexture.colorSpace = THREE.SRGBColorSpace
+    this.visorTexture.flipY = false
+  }
+
+  /** The robot's room: a platform, a back wall with a working level meter, rails and a cable. */
+  private buildRoom() {
+    const dark = new THREE.MeshStandardMaterial({ color: 0x0a0a0b, metalness: 0.45, roughness: 0.68 })
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(2.6, 64), dark)
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true
+    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.78, 0.05, 64), new THREE.MeshStandardMaterial({ color: 0x111112, metalness: 0.8, roughness: 0.38 }))
+    plinth.position.y = 0.0; plinth.receiveShadow = true
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.75, 0.012, 8, 96), this.ring)
+    ring.rotation.x = Math.PI / 2; ring.position.y = 0.03
+    this.scene.add(floor, plinth, ring)
+
+    const wall = new THREE.Mesh(new THREE.PlaneGeometry(6, 3.2), new THREE.MeshStandardMaterial({ color: 0x080809, metalness: 0.3, roughness: 0.8 }))
+    wall.position.set(0, 1.5, -1.25); wall.receiveShadow = true
+    this.scene.add(wall)
+    // slats across the wall, like the vents of a rack unit
+    const slat = new THREE.BoxGeometry(2.6, 0.035, 0.05)
+    for (let i = 0; i < 9; i++) {
+      const s = new THREE.Mesh(slat, dark)
+      s.position.set(0, 0.35 + i * 0.2, -1.2)
+      this.scene.add(s)
+    }
+    // a column of lights on the wall that shows the real level of the track
+    const led = new THREE.BoxGeometry(0.09, 0.045, 0.02)
+    for (let i = 0; i < 12; i++) {
+      const m = new THREE.MeshStandardMaterial({ color: 0x050505, emissive: i >= 10 ? 0xff3b30 : YELLOW, emissiveIntensity: 0.04, roughness: 0.5 })
+      const l = new THREE.Mesh(led, m)
+      l.position.set(1.02, 0.42 + i * 0.085, -1.16)
+      this.meterLeds.push(m); this.scene.add(l)
+    }
+    const rail = new THREE.BoxGeometry(0.06, 2.2, 0.06)
+    for (const x of [-1.28, 1.28]) {
+      const r = new THREE.Mesh(rail, new THREE.MeshStandardMaterial({ color: 0x1a1a1b, metalness: 1, roughness: 0.25 }))
+      r.position.set(x, 1.1, -1.12); this.scene.add(r)
+    }
+    const path = new THREE.CatmullRomCurve3([new THREE.Vector3(-1.05, 1.55, -1.18), new THREE.Vector3(-1.0, 0.9, -1.0), new THREE.Vector3(-0.92, 0.12, -0.75), new THREE.Vector3(-0.55, 0.035, -0.5)])
+    const cable = new THREE.Mesh(new THREE.TubeGeometry(path, 40, 0.011, 8), new THREE.MeshStandardMaterial({ color: 0xb8b00a, roughness: 0.7, metalness: 0.0 }))
+    cable.castShadow = true
+    this.scene.add(cable)
+  }
+
+  async load(url: string): Promise<void> {
+    const gltf = await new GLTFLoader().loadAsync(url)
+    const model = gltf.scene
+    this.model = model
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      if (mesh.isMesh) {
+        mesh.castShadow = true
+        mesh.frustumCulled = false            // a skinned mesh moves outside the box it was measured in
+        const mat = mesh.material as THREE.MeshStandardMaterial
+        if (mat?.name === 'glow') this.glow.push(mat)
+        if (o.name === 'Visor' || mat?.name === 'visor') {
+          mesh.castShadow = false
+          mesh.material = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: 0xffffff, emissiveMap: this.visorTexture, emissiveIntensity: 1.25, roughness: 0.15, metalness: 0 })
+        }
+      }
+      if ((o as THREE.Bone).isBone) this.joints++
+    })
+    this.head = model.getObjectByName('Head') ?? null
+    this.chest = model.getObjectByName('Chest') ?? null
+    this.antenna = model.getObjectByName('Antenna') ?? null
+    this.scene.add(model)
+
+    this.mixer = new THREE.AnimationMixer(model)
+    for (const clip of gltf.animations) {
+      this.clipNames.push(clip.name)
+      const action = this.mixer.clipAction(clip)
+      if ((ONE_SHOTS as string[]).includes(clip.name)) { action.setLoop(THREE.LoopOnce, 1); action.clampWhenFinished = true }
+      this.actions.set(clip.name, action)
+    }
+    this.mixer.addEventListener('finished', (e) => { if (e.action === this.shot) { e.action.fadeOut(0.3); this.shot = null } })
+  }
+
+  setSize(width: number, height: number) {
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, this.quality > 0 ? 2 : 1))
+    this.renderer.setSize(width, height, false)
+    this.camera.aspect = width / Math.max(1, height)
+    // a tall, narrow bay still has to show the whole robot
+    this.camera.fov = this.camera.aspect < 0.8 ? 30 / Math.max(0.55, this.camera.aspect / 0.8) : 30
+    this.camera.updateProjectionMatrix()
+  }
+
+  private setBase(next: BaseClip) {
+    if (next === this.base) return
+    const to = this.actions.get(next) ?? this.actions.get('Idle')
+    const from = this.base ? this.actions.get(this.base) : undefined
+    if (!to || to === from) { this.base = next; return }
+    to.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(0.4).play()
+    from?.fadeOut(0.4)
+    this.base = next
+  }
+
+  private play(shot: OneShot) {
+    const a = this.actions.get(shot)
+    if (!a) return
+    if (this.shot && this.shot !== a) this.shot.fadeOut(0.15)
+    a.reset().fadeIn(0.14).play()
+    this.shot = a
+  }
+
+  update(dt: number, out: BotOutput, frame: Frame) {
+    if (this.mixer) {
+      this.setBase(out.base)
+      if (out.oneShot) this.play(out.oneShot)
+
+      const groove = this.actions.get('Groove')
+      if (groove) {
+        if (out.beatLocked && frame.beats !== null) {
+          // tied to the song: the clip is placed where the beat is, so it can never drift from the music
+          groove.timeScale = 0
+          groove.time = grooveTime(frame.beats, groove.getClip().duration)
+        } else groove.timeScale = Math.max(0.4, Math.min(2.5, frame.bpm / 60))
+      }
+      // while a one-off movement plays, the movement underneath steps back so the two are not averaged
+      const baseAction = this.base ? this.actions.get(this.base) : undefined
+      if (baseAction) baseAction.weight = this.shot ? Math.max(0.12, 1 - this.shot.getEffectiveWeight()) : 1
+      this.mixer.update(dt)
+    }
+
+    // on top of the clips: the head turns to what the robot is looking at, and the compressor presses on it
+    if (this.head) {
+      this.euler.set(out.look.y * 0.34, out.look.x * 0.62, 0, 'YXZ')
+      this.head.quaternion.multiply(this.lookQ.setFromEuler(this.euler))
+      this.head.scale.setScalar(1 - 0.035 * out.squeeze)
+    }
+    if (this.chest) {
+      this.euler.set(0, out.look.x * 0.16, 0)
+      this.chest.quaternion.multiply(this.lookQ.setFromEuler(this.euler))
+    }
+    if (this.antenna) {
+      this.euler.set(0, 0, Math.sin(performance.now() * 0.02) * 0.25 * out.energy)
+      this.antenna.quaternion.multiply(this.lookQ.setFromEuler(this.euler))
+    }
+    if (this.model) this.model.scale.y = 1 - 0.014 * out.pulse * out.energy
+
+    const asleep = out.face === 'sleep', alert = out.face === 'alert'
+    for (const m of this.glow) m.emissiveIntensity = asleep ? 0.08 : 0.5 + 0.9 * out.energy + 0.4 * out.pulse
+    this.ring.emissiveIntensity = asleep ? 0.05 : 0.25 + 0.9 * out.pulse + 0.2 * out.energy
+    this.rim.color.setHex(alert ? 0xff3b30 : YELLOW)
+    this.rim.intensity = asleep ? 0.6 : 3.2 + 3.5 * out.pulse + (alert ? 6 : 0)
+    this.key.intensity = asleep ? 0.55 : 1.9
+
+    // the wall meter: the louder channel's peak, from -42 dB at the bottom light to 0 dB at the top
+    const peak = Math.max(frame.pk[0], frame.pk[1])
+    const want = Math.max(0, Math.min(12, ((peak + 42) / 42) * 12))
+    this.meterLevel = want > this.meterLevel ? want : Math.max(want, this.meterLevel - dt * 14)
+    for (let i = 0; i < this.meterLeds.length; i++) this.meterLeds[i].emissiveIntensity = this.meterLevel > i + 0.5 ? 1.3 : 0.03
+
+    this.visor.draw(out.face, out.look, out.energy, out.pulse, dt)
+    this.visorTexture.needsUpdate = true
+    this.renderer.render(this.scene, this.camera)
+  }
+
+  info(): SceneInfo {
+    const gl = this.renderer.getContext()
+    const ext = gl.getExtension('WEBGL_debug_renderer_info')
+    const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER))
+    return { renderer: name, calls: this.renderer.info.render.calls, triangles: this.renderer.info.render.triangles, clips: this.clipNames, joints: this.joints }
+  }
+
+  /** for the automated check: lose the graphics context on purpose */
+  loseContext() { this.renderer.forceContextLoss() }
+
+  dispose() {
+    this.mixer?.stopAllAction()
+    this.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh
+      if (!mesh.isMesh) return
+      mesh.geometry.dispose()
+      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) m.dispose()
+    })
+    this.visorTexture.dispose()
+    this.env.dispose()
+    this.renderer.dispose()
+    this.renderer.forceContextLoss()      // hand the graphics memory back now, not when the page is next tidied
+  }
+}

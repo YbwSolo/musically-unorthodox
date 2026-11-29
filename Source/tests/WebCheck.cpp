@@ -1,0 +1,447 @@
+// MU 2.0 checks. Build target: MUWebCheck.
+//   MUWebCheck bridge   the engine's side of the bridge, with no browser: what it accepts, what it refuses,
+//                       what it sends and how the host sees a control being moved. Runs anywhere.
+//   MUWebCheck web      the real thing: plugin editors with the web interface in the system's own web view
+//                       (WebKit, WebView2), opened, resized, hidden, switched and closed. Needs a display.
+// Both print PASS/FAIL lines; "web" also writes webcheck.json with what was measured.
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_gui_basics/juce_gui_basics.h>
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include "SyntheticStems.h"
+
+using namespace mu;
+
+static int failures = 0;
+static juce::Array<juce::var> report;
+static void check (bool ok, const juce::String& name, const juce::String& detail = {})
+{
+    std::printf ("%s  %s%s\n", ok ? "PASS" : "FAIL", name.toRawUTF8(), detail.isEmpty() ? "" : ("  (" + detail + ")").toRawUTF8());
+    std::fflush (stdout);
+    if (! ok) ++failures;
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("name", name); o->setProperty ("ok", ok); o->setProperty ("detail", detail);
+    report.add (juce::var (o));
+}
+static void note (const juce::String& name, const juce::String& detail)
+{
+    std::printf ("NOTE  %s: %s\n", name.toRawUTF8(), detail.toRawUTF8());
+    std::fflush (stdout);
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("name", name); o->setProperty ("note", true); o->setProperty ("detail", detail);
+    report.add (juce::var (o));
+}
+
+// A host's song position: playing at 120 BPM.
+struct Head : juce::AudioPlayHead
+{
+    std::atomic<double> seconds { 0.0 };
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo p;
+        const double t = seconds.load();
+        p.setBpm (120.0); p.setIsPlaying (true); p.setTimeInSeconds (t); p.setTimeInSamples ((juce::int64) (t * 48000.0)); p.setPpqPosition (t * 2.0);
+        return p;
+    }
+};
+
+// What a host sees when a control is moved.
+struct Gestures : juce::AudioProcessorListener
+{
+    int begun = 0, ended = 0, changes = 0;
+    void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override { ++changes; }
+    void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails&) override {}
+    void audioProcessorParameterChangeGestureBegin (juce::AudioProcessor*, int) override { ++begun; }
+    void audioProcessorParameterChangeGestureEnd (juce::AudioProcessor*, int) override { ++ended; }
+};
+
+static juce::var call (std::initializer_list<std::pair<const char*, juce::var>> fields)
+{
+    auto* o = new juce::DynamicObject();
+    for (auto& f : fields) o->setProperty (f.first, f.second);
+    return juce::var (o);
+}
+static juce::var list (std::initializer_list<juce::var> items) { juce::Array<juce::var> a; for (auto& i : items) a.add (i); return a; }
+static void pump (int ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil (ms); }
+
+static constexpr double kFs = 48000.0;
+static constexpr int kBlock = 512;
+
+static std::unique_ptr<MUProcessor> makeProcessor (Head& head, Role role)
+{
+    auto p = std::make_unique<MUProcessor>();
+    p->setPlayConfigDetails (2, 2, kFs, kBlock);
+    p->prepareToPlay (kFs, kBlock);
+    p->setPlayHead (&head);
+    p->setParam (ids::role, (float) role);
+    return p;
+}
+
+//====================================================================================== the bridge without a browser
+static int bridgeChecks()
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    Head head;
+    auto proc = makeProcessor (head, Role::Vocal);
+    Gestures host;
+    proc->addListener (&host);
+
+    synth::Vocal voice; voice.prepare ((float) kFs);
+    juce::AudioBuffer<float> buffer (2, kBlock); juce::MidiBuffer midi;
+    auto run = [&] (double seconds)
+    {
+        for (int n = 0; n < (int) (seconds * kFs / kBlock); ++n)
+        {
+            for (int i = 0; i < kBlock; ++i) { const float s = voice.next() * 0.4f; buffer.setSample (0, i, s); buffer.setSample (1, i, s); }
+            head.seconds = head.seconds.load() + (double) kBlock / kFs;
+            proc->processBlock (buffer, midi);
+            if (n % 8 == 0) pump (1);
+        }
+    };
+
+    std::vector<std::pair<juce::Identifier, juce::var>> events;
+    auto count = [&] (const juce::Identifier& id) { int n = 0; for (auto& e : events) if (e.first == id) ++n; return n; };
+    auto last = [&] (const juce::Identifier& id) { for (auto it = events.rbegin(); it != events.rend(); ++it) if (it->first == id) return it->second; return juce::var(); };
+    {
+        mu2::Bridge bridge (*proc, [&] (const juce::Identifier& id, const juce::var& v) { events.emplace_back (id, v); });
+
+        check (! bridge.handle (call ({ { "op", "subscribe" }, { "ids", list ({ "outputGain" }) } })) && count (mu2::ev::error) == 1, "Nothing is accepted before the page has said hello");
+        bridge.tick (1.0);
+        check (count (mu2::ev::frame) == 0, "Nothing is sent before the page has said hello");
+
+        const bool helloAccepted = bridge.handle (call ({ { "op", "hello" }, { "proto", 1 } }));
+        check (helloAccepted && (int) last (mu2::ev::hello)["proto"] == mu2::kProtocol
+               && (int) last (mu2::ev::hello)["curvePoints"] == mu2::Bridge::kCurvePoints, "Hello is answered with the protocol and what this build offers",
+               juce::JSON::toString (last (mu2::ev::hello), true).substring (0, 150));
+
+        // ---- parameters
+        check (! bridge.handle (call ({ { "op", "subscribe" }, { "ids", list ({ "outputGain", "noSuchThing", ids::eqBandGain (1) }) } }))
+               && last (mu2::ev::params)["unknown"].size() == 1 && last (mu2::ev::params)["meta"].hasProperty ("outputGain") && bridge.subscribedCount() == 2,
+               "Subscribing describes the parameters that exist and names the ones that do not");
+        const auto meta = last (mu2::ev::params)["meta"]["outputGain"];
+        check ((double) meta["min"] == -24.0 && (double) meta["max"] == 24.0 && meta["kind"].toString() == "float", "A parameter's range and kind are described", juce::JSON::toString (meta, true));
+
+        host = {};
+        bridge.handle (call ({ { "op", "begin" }, { "id", "outputGain" } }));
+        bridge.handle (call ({ { "op", "set" }, { "id", "outputGain" }, { "n", 0.25 } }));
+        bridge.handle (call ({ { "op", "set" }, { "id", "outputGain" }, { "n", 0.75 } }));
+        const bool heldOpen = host.begun == 1 && host.ended == 0;
+        bridge.handle (call ({ { "op", "end" }, { "id", "outputGain" } }));
+        check (heldOpen && host.begun == 1 && host.ended == 1 && host.changes >= 2 && std::abs (proc->getParam (ids::outputGain) - 12.0f) < 0.01f,
+               "A dragged control is one gesture to the host: begin, the changes, end", "begun " + juce::String (host.begun) + ", ended " + juce::String (host.ended) + ", changes " + juce::String (host.changes) + ", output " + juce::String (proc->getParam (ids::outputGain), 2) + " dB");
+
+        host = {};
+        bridge.handle (call ({ { "op", "set" }, { "id", "outputGain" }, { "v", -6.0 } }));
+        check (host.begun == 1 && host.ended == 1 && std::abs (proc->getParam (ids::outputGain) + 6.0f) < 0.01f, "A change with no press around it is a complete gesture of its own");
+
+        bridge.handle (call ({ { "op", "set" }, { "id", "outputGain" }, { "v", 999.0 } }));
+        const float high = proc->getParam (ids::outputGain);
+        bridge.handle (call ({ { "op", "set" }, { "id", "outputGain" }, { "n", -3.0 } }));
+        check (std::abs (high - 24.0f) < 0.01f && std::abs (proc->getParam (ids::outputGain) + 24.0f) < 0.01f, "Values outside a parameter's range are held to the range");
+
+        const float before = proc->getParam (ids::outputGain);
+        const int refusedBefore = bridge.refusedCalls();
+        const bool r1 = bridge.handle (call ({ { "op", "set" }, { "id", "outputGain" }, { "n", std::numeric_limits<double>::quiet_NaN() } }));
+        const bool r2 = bridge.handle (call ({ { "op", "set" }, { "id", "outputGain" }, { "n", "loud" } }));
+        const bool r3 = bridge.handle (call ({ { "op", "set" }, { "id", ids::compThreshold }, { "n", 0.5 } }));       // exists, but was never subscribed
+        const bool r4 = bridge.handle (call ({ { "op", "launchMissiles" } }));
+        const bool r5 = bridge.handle (juce::var ("not an object"));
+        const bool r6 = bridge.handle (call ({ { "op", "option" }, { "key", "everything" }, { "value", 1 } }));
+        juce::Array<juce::var> tooMany; for (int i = 0; i < 600; ++i) tooMany.add ("outputGain");
+        const bool r7 = bridge.handle (call ({ { "op", "subscribe" }, { "ids", tooMany } }));
+        check (! (r1 || r2 || r3 || r4 || r5 || r6 || r7) && bridge.refusedCalls() == refusedBefore + 7 && std::abs (proc->getParam (ids::outputGain) - before) < 1.0e-6f,
+               "Malformed, unknown and oversized calls are refused and change nothing", juce::String (bridge.refusedCalls() - refusedBefore) + " refused");
+
+        // ---- a control left held must never stay held as far as the host knows
+        host = {};
+        bridge.handle (call ({ { "op", "begin" }, { "id", "outputGain" } }));
+        bridge.setPaused (true);
+        const bool closedByHide = host.begun == 1 && host.ended == 1 && bridge.openGestures() == 0;
+        bridge.setPaused (false);
+        bridge.handle (call ({ { "op", "begin" }, { "id", "outputGain" } }));
+        bridge.handle (call ({ { "op", "hello" }, { "proto", 1 } }));          // the page reloaded while holding it
+        check (closedByHide && host.begun == 2 && host.ended == 2, "A control still held when the window is hidden or the page reloads is let go for the host");
+
+        // ---- what is sent, and how often
+        proc->setParam (ids::outputGain, 0.0f);
+        run (1.5);
+        events.clear();
+        for (int i = 0; i < 120; ++i) bridge.tick (1.0 / 60.0);                // two seconds of the editor's timer
+        const int frames = count (mu2::ev::frame), specs = count (mu2::ev::spec);
+        check (frames >= 58 && frames <= 62 && specs >= 28 && specs <= 32, "Frames go out thirty times a second and the spectrum fifteen", juce::String (frames) + " frames and " + juce::String (specs) + " spectra in two seconds");
+        const auto f = last (mu2::ev::frame);
+        check ((bool) f["play"] && std::abs ((double) f["bpm"] - 120.0) < 0.01 && (bool) f["bpmKnown"] && ! f["beats"].isVoid() && (double) f["pk"][0] > -40.0 && (bool) f["sound"],
+               "A frame carries the transport, the tempo, the beat position and real levels", juce::JSON::toString (f, true).substring (0, 220));
+        check (last (mu2::ev::spec)["pre"].size() == mu2::Bridge::kSpecPoints && last (mu2::ev::spec)["post"].size() == mu2::Bridge::kSpecPoints, "The spectrum has one value for each point of the display grid");
+        check (last (mu2::ev::state)["role"].toString() == "vocal" && (int) last (mu2::ev::state)["instances"] == 1, "The slow state names the role and the session", juce::JSON::toString (last (mu2::ev::state), true).substring (0, 200));
+
+        // ---- the EQ: sent when it changes, and the curve is the engine's own
+        const int eqBefore = count (mu2::ev::eq);
+        for (int i = 0; i < 60; ++i) bridge.tick (1.0 / 60.0);
+        const bool quietWhenStill = count (mu2::ev::eq) == eqBefore && eqBefore == 1;
+        proc->setParam (ids::eqEnabled, 1.0f);
+        proc->setParam (ids::eqBandEnabled (1), 1.0f); proc->setParam (ids::eqBandFreq (1), 300.0f); proc->setParam (ids::eqBandGain (1), -6.0f); proc->setParam (ids::eqBandQ (1), 2.0f);
+        proc->setParam (ids::eqBandEnabled (5), 1.0f); proc->setParam (ids::eqBandFreq (5), 4000.0f); proc->setParam (ids::eqBandGain (5), 4.5f);
+        pump (30);
+        for (int i = 0; i < 6; ++i) bridge.tick (1.0 / 60.0);
+        check (quietWhenStill && count (mu2::ev::eq) == eqBefore + 1, "The EQ is sent once, and again only when it changes", juce::String (count (mu2::ev::eq)) + " sent");
+        const auto eq = last (mu2::ev::eq);
+        float worst = 0.0f, deepest = 0.0f;
+        for (int i = 0; i < mu2::Bridge::kCurvePoints; ++i)
+        {
+            const float sent = (float) (double) eq["curve"][i];
+            worst = juce::jmax (worst, std::abs (sent - proc->eqResponseDbAt (mu2::Bridge::curveHz (i))));
+            deepest = juce::jmin (deepest, sent);
+        }
+        check (worst < 0.02f && deepest < -5.0f && eq["bands"].size() == kNumEQBands && (bool) eq["bands"][1]["on"], "The curve sent to the page is the response the engine applies",
+               "largest difference " + juce::String (worst, 4) + " dB over " + juce::String (mu2::Bridge::kCurvePoints) + " points; deepest point " + juce::String (deepest, 2) + " dB");
+
+        // ---- a change made by the engine (automation, a preset, an assistant) reaches the page
+        events.clear();
+        proc->setParam (ids::eqBandGain (1), 3.0f);
+        pump (30);
+        bridge.tick (1.0 / 60.0);
+        const auto changed = last (mu2::ev::params)["values"];
+        check (changed.hasProperty (ids::eqBandGain (1)) && std::abs ((double) changed[juce::Identifier (ids::eqBandGain (1))][0] - 3.0) < 0.01, "A change made on the engine's side is sent to the page", juce::JSON::toString (changed, true));
+
+        // ---- hidden: silence
+        bridge.setPaused (true);
+        events.clear();
+        for (int i = 0; i < 120; ++i) bridge.tick (1.0 / 60.0);
+        check (events.empty(), "A hidden window is sent nothing");
+        bridge.setPaused (false);
+        for (int i = 0; i < 6; ++i) bridge.tick (1.0 / 60.0);
+        check (count (mu2::ev::eq) == 1 && count (mu2::ev::state) == 1 && count (mu2::ev::frame) >= 1, "When it is shown again it is brought up to date at once");
+
+        // ---- time the engine's side: how long building and sending one second of messages takes
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        for (int i = 0; i < 6000; ++i) bridge.tick (1.0 / 60.0);               // 100 seconds of ticks
+        const double perSecond = (juce::Time::getMillisecondCounterHiRes() - t0) / 100.0;
+        size_t bytes = 0; int n = 0;
+        for (auto& e : events) if (e.first == mu2::ev::frame && n++ < 30) bytes += juce::JSON::toString (e.second, true).getNumBytesAsUTF8();
+        check (perSecond < 20.0, "Building a second's worth of messages takes a small part of that second", juce::String (perSecond, 2) + " ms of the message thread per second, without the web view's own cost; a frame is about " + juce::String ((int) (bytes / 30)) + " bytes");
+
+        host = {};
+        bridge.handle (call ({ { "op", "begin" }, { "id", "outputGain" } }));
+    }
+    check (host.begun == 1 && host.ended == 1, "A control still held when the editor closes is let go for the host");
+    proc->removeListener (&host);
+    proc.reset();
+    std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "BRIDGE CHECK PASSED" : "BRIDGE CHECK FAILED", failures, failures == 1 ? "" : "s");
+    return failures == 0 ? 0 : 1;
+}
+
+//====================================================================================== the real web view
+class Session : private juce::Thread
+{
+public:
+    Session() : juce::Thread ("stems")
+    {
+        procs.push_back (makeProcessor (head, Role::Vocal)); procs.push_back (makeProcessor (head, Role::Beat)); procs.push_back (makeProcessor (head, Role::Bass808));
+        vocal.prepare ((float) kFs); beat.prepare ((float) kFs); bass.prepare ((float) kFs);
+        startThread();
+    }
+    ~Session() override { stopThread (2000); }
+    MUProcessor& get (int i) { return *procs[(size_t) i]; }
+
+private:
+    void run() override
+    {
+        juce::AudioBuffer<float> v (2, kBlock), b (2, kBlock), k (2, kBlock);
+        juce::MidiBuffer midi;
+        double next = juce::Time::getMillisecondCounterHiRes();
+        while (! threadShouldExit())
+        {
+            for (int i = 0; i < kBlock; ++i)
+            {
+                const float vs = vocal.next() * 0.5f; v.setSample (0, i, vs); v.setSample (1, i, vs);
+                float l, r; beat.next (l, r); b.setSample (0, i, l * 0.45f); b.setSample (1, i, r * 0.45f);
+                const float ks = bass.next() * 0.25f; k.setSample (0, i, ks); k.setSample (1, i, ks);
+            }
+            head.seconds = head.seconds.load() + (double) kBlock / kFs;
+            procs[0]->processBlock (v, midi); procs[1]->processBlock (b, midi); procs[2]->processBlock (k, midi);
+            next += 1000.0 * (double) kBlock / kFs;
+            const double wait = next - juce::Time::getMillisecondCounterHiRes();
+            if (wait > 1.0) juce::Thread::sleep ((int) wait); else if (wait < -200.0) next = juce::Time::getMillisecondCounterHiRes();
+        }
+    }
+    Head head;
+    std::vector<std::unique_ptr<MUProcessor>> procs;
+    synth::Vocal vocal; synth::Beat beat; synth::Bass808 bass;
+};
+
+struct Window : juce::DocumentWindow
+{
+    Window (MUProcessor& p, int x) : juce::DocumentWindow ("MU web check", juce::Colours::black, 0)
+    {
+        setUsingNativeTitleBar (true);
+        editor = dynamic_cast<MUEditor*> (p.createEditor());
+        setContentOwned (editor, true);
+        setTopLeftPosition (40 + x, 40);
+        setVisible (true);
+    }
+    MUEditor* editor = nullptr;
+};
+
+template <typename Fn> static bool waitFor (Fn&& condition, int timeoutMs)
+{
+    const double until = juce::Time::getMillisecondCounterHiRes() + timeoutMs;
+    while (juce::Time::getMillisecondCounterHiRes() < until) { if (condition()) return true; pump (25); }
+    return condition();
+}
+
+static int webChecks()
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    juce::String why;
+    const bool available = mu2::WebEditor::isAvailable (&why);
+    check (mu2::WebEditor::packedFileCount() > 0, "The interface is packed inside this build", juce::String (mu2::WebEditor::packedFileCount()) + " files");
+    check (available, "This computer can show the web interface", why);
+    if (! available) return 1;
+
+    auto session = std::make_unique<Session>();
+    Gestures host;
+    session->get (0).addListener (&host);
+    pump (500);
+
+    // ---- open
+    const double opened = juce::Time::getMillisecondCounterHiRes();
+    auto first = std::make_unique<Window> (session->get (0), 0);
+    first->editor->setInterface (true);
+    auto* web = first->editor->getWebEditor();
+    check (web != nullptr, "The editor switches to the web interface");
+    if (web == nullptr) return 1;
+    const bool greeted = waitFor ([&] { return web->hasPageSaidHello(); }, 30000);
+    const double helloMs = juce::Time::getMillisecondCounterHiRes() - opened;
+    check (greeted, "The page loads from the pack and greets the engine through the web view", juce::String (helloMs, 0) + " ms from opening the window");
+    if (! greeted) { first.reset(); return 1; }
+
+    const bool reported = waitFor ([&] { return web->getBridge().uiStatsCount() > 0; }, 30000);
+    const auto stats = web->getBridge().lastUiStats();
+    const auto webgl = stats["webgl"].toString();
+    if (reported)
+    {
+        note ("3D in this web view", webgl + (stats["renderer"].toString().isNotEmpty() ? ": " + stats["renderer"].toString() : juce::String()));
+        waitFor ([&] { return web->getBridge().uiStatsCount() > 3; }, 9000);
+        const auto s = web->getBridge().lastUiStats();
+        note ("Drawing", juce::String ((int) s["fps"]) + " frames a second (aiming for " + juce::String ((int) s["target"]) + "), " + s["frameMs"].toString() + " ms a frame, slowest " + s["worstMs"].toString()
+              + " ms; " + s["triangles"].toString() + " triangles in " + s["calls"].toString() + " draw calls; canvas " + s["width"].toString() + " by " + s["height"].toString() + " at pixel ratio " + s["dpr"].toString());
+        note ("Engine messages reaching the page", s["engineHz"].toString() + " a second");
+        check ((int) s["engineHz"] >= 20, "The page hears the engine many times a second through the web view", s["engineHz"].toString() + " a second");
+        if (webgl == "ok") check ((int) s["joints"] == 16 && (int) s["clips"] == 9 && (int) s["fps"] > 0, "The robot's model, skeleton and clips load and are drawn", s["joints"].toString() + " joints, " + s["clips"].toString() + " clips");
+    }
+    else note ("3D in this web view", "the page never reported its drawing (no 3D, or no animation frames on this machine)");
+
+    // ---- the page moves a control; the host sees one gesture
+    host = {};
+    web->runScript ("window.__muEngine.want(['outputGain']); setTimeout(() => window.__muEngine.tap('outputGain', -6), 150);");
+    const bool moved = waitFor ([&] { return std::abs (session->get (0).getParam (ids::outputGain) + 6.0f) < 0.01f && host.ended > 0; }, 5000);
+    check (moved && host.begun == 1 && host.ended == 1, "A control moved in the page changes the engine's parameter as one gesture", "output " + juce::String (session->get (0).getParam (ids::outputGain), 2) + " dB, begun " + juce::String (host.begun) + ", ended " + juce::String (host.ended));
+
+    // ---- the engine moves a control; the page hears of it
+    session->get (0).setParam (ids::outputGain, 3.0f);
+    pump (400);
+    web->runScript ("window.__muEngine.reportStats({ probe: window.__muEngine.values.get('outputGain')[0] });");
+    const bool echoed = waitFor ([&] { return web->getBridge().lastProbe().isObject(); }, 5000);
+    check (echoed && std::abs ((double) web->getBridge().lastProbe()["probe"] - 3.0) < 0.01, "A change made by the engine reaches the page", juce::JSON::toString (web->getBridge().lastProbe(), true));
+    check (web->getBridge().refusedCalls() == 0, "The page made no call the engine had to refuse", juce::String (web->getBridge().refusedCalls()) + " refused");
+
+    // ---- resize
+    bool survivedResize = true;
+    for (auto size : { juce::Point<int> (885, 540), juce::Point<int> (1770, 1080), juce::Point<int> (1180, 720) })
+    {
+        first->editor->setSize (size.x, size.y);
+        pump (700);
+        web->runScript ("window.__muEngine.reportStats({ probe: window.innerWidth });");
+        const bool ok = waitFor ([&] { return web->getBridge().lastProbe().isObject() && std::abs ((double) web->getBridge().lastProbe()["probe"] - (double) size.x) < (double) size.x * 0.6 + 2.0
+                                              && (double) web->getBridge().lastProbe()["probe"] > 100.0 && (double) web->getBridge().lastProbe()["probe"] != 3.0; }, 4000);
+        survivedResize = survivedResize && ok;
+        note ("Page width at window width " + juce::String (size.x), web->getBridge().lastProbe()["probe"].toString());
+    }
+    check (survivedResize, "The page follows the window through three sizes");
+
+    // ---- hidden windows cost nothing
+    const int beforeHide = web->getBridge().uiStatsCount();
+    first->setVisible (false);
+    pump (600);
+    const bool paused = web->getBridge().isPaused();
+    const int atHide = web->getBridge().uiStatsCount();
+    pump (4500);
+    const int afterHide = web->getBridge().uiStatsCount();
+    check (paused && afterHide - atHide <= 1, "A hidden window: the engine stops sending and the page stops drawing", juce::String (afterHide - atHide) + " drawing reports in 4.5 hidden seconds (" + juce::String (beforeHide) + " before)");
+    first->setVisible (true);
+    const bool resumed = waitFor ([&] { return ! web->getBridge().isPaused() && (! reported || web->getBridge().uiStatsCount() > afterHide); }, 9000);
+    check (resumed, "Shown again, it carries on");
+
+    // ---- the page's own size switch (the web view covers the corner a native interface is dragged by)
+    web->runScript ("window.__muEngine.setSize(2);");
+    const bool grew = waitFor ([&] { return first->editor->getWidth() == 1475; }, 4000);
+    web->runScript ("window.__muEngine.setSize(1);");
+    check (grew && waitFor ([&] { return first->editor->getWidth() == 1180; }, 4000), "The page's size switch resizes the plugin window", "large was " + juce::String (grew ? 1475 : first->editor->getWidth()) + " wide");
+
+    // ---- classic and back, three times
+    bool switched = true;
+    for (int i = 0; i < 3 && switched; ++i)
+    {
+        first->editor->setInterface (false);
+        pump (300);
+        switched = switched && ! first->editor->isWebInterface();
+        first->editor->setInterface (true);
+        auto* again = first->editor->getWebEditor();
+        switched = switched && again != nullptr && waitFor ([&] { return again->hasPageSaidHello(); }, 20000);
+    }
+    check (switched, "Switching to the classic interface and back three times works each time");
+    web = first->editor->getWebEditor();
+
+    // ---- the page's own way back to the classic interface
+    if (web != nullptr)
+    {
+        web->runScript ("window.__muEngine.goClassic();");
+        check (waitFor ([&] { return ! first->editor->isWebInterface(); }, 5000), "The page's Classic interface button brings the classic interface back");
+        first->editor->setInterface (true);
+        web = first->editor->getWebEditor();
+        if (web != nullptr) waitFor ([&] { return web->hasPageSaidHello(); }, 20000);
+    }
+
+    // ---- three instances at once
+    const double t3 = juce::Time::getMillisecondCounterHiRes();
+    auto second = std::make_unique<Window> (session->get (1), 60);
+    auto third = std::make_unique<Window> (session->get (2), 120);
+    second->editor->setInterface (true); third->editor->setInterface (true);
+    auto* w2 = second->editor->getWebEditor(); auto* w3 = third->editor->getWebEditor();
+    const bool allUp = w2 != nullptr && w3 != nullptr && waitFor ([&] { return w2->hasPageSaidHello() && w3->hasPageSaidHello(); }, 40000);
+    check (allUp, "Three instances show the web interface at the same time", juce::String (juce::Time::getMillisecondCounterHiRes() - t3, 0) + " ms for the second and third to greet");
+    if (allUp && reported)
+    {
+        pump (7000);
+        for (auto* w : { first->editor->getWebEditor(), w2, w3 })
+            if (w != nullptr) note ("With three open", juce::String ((int) w->getBridge().lastUiStats()["fps"]) + " frames a second, " + w->getBridge().lastUiStats()["frameMs"].toString() + " ms a frame, focused: " + w->getBridge().lastUiStats()["focused"].toString());
+    }
+
+    // ---- close in a mixed order, reopen one, close everything
+    second.reset(); pump (300);
+    first.reset(); pump (300);
+    auto reopened = std::make_unique<Window> (session->get (0), 0);
+    reopened->editor->setInterface (true);
+    auto* wr = reopened->editor->getWebEditor();
+    check (wr != nullptr && waitFor ([&] { return wr->hasPageSaidHello(); }, 20000), "An editor that was closed opens again");
+    third.reset(); reopened.reset(); pump (500);
+    session->get (0).removeListener (&host);
+    session.reset();
+    check (true, "Every window and instance was closed without a crash");
+
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("platform", juce::SystemStats::getOperatingSystemName());
+    o->setProperty ("cpu", juce::SystemStats::getCpuModel());
+    o->setProperty ("helloMs", helloMs);
+    o->setProperty ("results", report);
+    juce::File::getCurrentWorkingDirectory().getChildFile ("webcheck.json").replaceWithText (juce::JSON::toString (juce::var (o)));
+    std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "WEB CHECK PASSED" : "WEB CHECK FAILED", failures, failures == 1 ? "" : "s");
+    return failures == 0 ? 0 : 1;
+}
+
+int main (int argc, char** argv)
+{
+    const juce::String mode = argc > 1 ? argv[1] : "bridge";
+    return mode == "web" ? webChecks() : bridgeChecks();
+}
