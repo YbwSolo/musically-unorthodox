@@ -26,9 +26,22 @@ const juce::StringArray& optionKeys()
 }
 }
 
-Bridge::Bridge (MUProcessor& p, Emit e) : proc (p), emit (std::move (e)) {}
+Bridge*& Bridge::lead() { static Bridge* b = nullptr; return b; }
+std::vector<Bridge*>& Bridge::all() { static std::vector<Bridge*> v; return v; }
 
-Bridge::~Bridge() { endAllGestures(); }
+Bridge::Bridge (MUProcessor& p, Emit e) : proc (p), emit (std::move (e))
+{
+    all().push_back (this);
+    takeLead();                 // the window just opened is the one being looked at
+}
+
+Bridge::~Bridge()
+{
+    endAllGestures();
+    auto& list = all();
+    list.erase (std::remove (list.begin(), list.end(), this), list.end());
+    if (lead() == this) lead() = list.empty() ? nullptr : list.back();
+}
 
 bool Bridge::refuse (const juce::String& op, const juce::String& why)
 {
@@ -126,8 +139,11 @@ bool Bridge::handle (const juce::var& message)
 
     if (op == "subscribe") return subscribe (message["ids"]);
 
+    if (op == "active") { takeLead(); return true; }       // the pointer is in this window
+
     if (op == "begin" || op == "end" || op == "set")
     {
+        takeLead();
         auto* slot = find (message["id"]);
         if (slot == nullptr) return refuse (op, "unknown or unsubscribed parameter");
         const auto id = message["id"].toString();
@@ -182,6 +198,14 @@ bool Bridge::handle (const juce::var& message)
         if (message["data"].hasProperty ("probe")) { probe = message["data"]; return true; }
         uiStats = message["data"];
         ++statsSeen;
+        // The page says which frame it had reached when it wrote this. If it is far behind what has been sent,
+        // messages are piling up faster than it can take them: send fewer until it has caught up.
+        if (isNumber (uiStats["lastFrameT"]) && (double) uiStats["lastFrameT"] > 0.0)
+        {
+            const double behindMs = (double) juce::Time::getMillisecondCounter() - (double) uiStats["lastFrameT"];
+            if (behindMs > 600.0) frameHz = juce::jmax (8, frameHz / 2);
+            else if (behindMs < 200.0) frameHz = 30;
+        }
         return true;
     }
 
@@ -237,7 +261,7 @@ void Bridge::tick (double dt)
     flushParams();
 
     sinceFrame += dt;
-    if (sinceFrame >= 1.0 / (double) frameHz) { sinceFrame = std::fmod (sinceFrame, 1.0 / (double) frameHz); emit (ev::frame, buildFrame()); }
+    if (sinceFrame >= 1.0 / (double) frameHz) { sinceFrame = std::fmod (sinceFrame, 1.0 / (double) frameHz); ++sentFrames; emit (ev::frame, buildFrame()); }
 
     sinceSpec += dt;
     if (sinceSpec >= 1.0 / 15.0) { sinceSpec = 0.0; emit (ev::spec, buildSpec()); }
@@ -312,6 +336,9 @@ juce::var Bridge::buildFrame() const
     o->setProperty ("secs", r2 (proc.getHostSeconds()));
     o->setProperty ("note", r2 (proc.getTuner().getDetectedNote()));
     o->setProperty ("sound", l.isActive());
+    // draw at full rate only in the window being used, and only while this program is the one in front
+    o->setProperty ("lead", isLead());
+    o->setProperty ("fg", juce::Process::isForegroundProcess());
     return juce::var (o);
 }
 

@@ -68,9 +68,11 @@ export function RobotStage() {
       raf = 0
       if (disposed || document.hidden || engine.paused) return       // restarted by the listeners below
       raf = requestAnimationFrame(loop)
-      // 60 or 30 as chosen; a window that is not the one being used draws at 20
+      // 60 or 30 as chosen, but only in the window being used: of several open plugin windows one draws at
+      // full rate and the rest at 10. (Whether the host program is in front is reported but not acted on yet:
+      // a host that runs plugins in a helper process may never count as being in front.)
       let target = fps.current === 30 || reduced ? 30 : 60
-      if (!document.hasFocus()) target = Math.min(target, 20)
+      if (!engine.frame.lead) target = 10
       if (now - lastDraw < 1000 / target - 2) return
       lastDraw = now
       const dt = Math.min(0.1, (now - last) / 1000)
@@ -92,7 +94,7 @@ export function RobotStage() {
         const info = scene.info()
         setDiag({ fps: Math.round(drawn / seconds), frameMs: +(spent / Math.max(1, drawn)).toFixed(2), worstMs: +worst.toFixed(1), target,
                   engineHz: Math.round((engine.frames - framesAtStart) / seconds), calls: info.calls, triangles: info.triangles })
-        engine.reportStats({ ...getDiag(), width: canvas.width, height: canvas.height, dpr: window.devicePixelRatio, focused: document.hasFocus() })
+        engine.reportStats({ ...getDiag(), width: canvas.width, height: canvas.height, dpr: window.devicePixelRatio, lead: engine.frame.lead, fg: engine.frame.fg, lastFrameT: engine.frame.t, framesSeen: engine.frames })
         drawn = 0; spent = 0; worst = 0; windowStart = now; framesAtStart = engine.frames
       }
     }

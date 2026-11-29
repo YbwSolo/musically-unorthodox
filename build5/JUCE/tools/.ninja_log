@@ -1,0 +1,13 @@
+# ninja log v5
+1	46	0	/home/claude/musically-unorthodox/build5/JUCE/tools/CMakeFiles/cmake.verify_globs	59205a51070b3f59
+46	7790	1795946466444982778	extras/Build/juceaide/CMakeFiles/juceaide.dir/Main.cpp.o	c31f80d2ff57251b
+46	7986	1795946466644982790	extras/Build/juceaide/CMakeFiles/juceaide.dir/__/juce_build_tools/juce_build_tools.cpp.o	1f49145f6d9d25bd
+7790	35881	1795946494496984445	extras/Build/juceaide/CMakeFiles/juceaide.dir/__/__/__/modules/juce_graphics/juce_graphics.cpp.o	49836d85447f7586
+35881	36285	1795946494944984472	extras/Build/juceaide/CMakeFiles/juceaide.dir/__/__/__/modules/juce_graphics/juce_graphics_Sheenbidi.c.o	a6c26097f0d1508c
+36285	42665	1795946501304984850	extras/Build/juceaide/CMakeFiles/juceaide.dir/__/__/__/modules/juce_events/juce_events.cpp.o	5e3b040cb30fa7b
+7986	44877	1795946503472984979	extras/Build/juceaide/CMakeFiles/juceaide.dir/__/__/__/modules/juce_graphics/juce_graphics_Harfbuzz.cpp.o	29f74e7424c4f4a6
+44881	44911	1795946503574247528	extras/Build/juceaide/CMakeFiles/juceaide.dir/__/__/__/modules/juce_core/juce_core_CompilationTime.cpp.o	9ba51e1e6c76de84
+44911	49589	1795946508244985263	extras/Build/juceaide/CMakeFiles/juceaide.dir/__/__/__/modules/juce_data_structures/juce_data_structures.cpp.o	f0b142a989a23b9e
+42665	54995	1795946513636985583	extras/Build/juceaide/CMakeFiles/juceaide.dir/__/__/__/modules/juce_core/juce_core.cpp.o	f09ea355e5681a30
+46	55636	1795946514180985616	extras/Build/juceaide/CMakeFiles/juceaide.dir/__/__/__/modules/juce_gui_basics/juce_gui_basics.cpp.o	ce917d9fb465ac25
+55636	57058	1795946515704985706	extras/Build/juceaide/juceaide_artefacts/Debug/juceaide	2db7224ed623f201

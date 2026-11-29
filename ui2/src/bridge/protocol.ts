@@ -48,6 +48,9 @@ export interface Frame {
   secs: number
   note: number
   sound: boolean
+  /** this window is the one in use (draw at full rate), and the host program is in front */
+  lead: boolean
+  fg: boolean
 }
 
 export interface EqBand { on: boolean; type: number; f: number; g: number; q: number; dyn: boolean }
@@ -75,6 +78,7 @@ export interface SlowState {
 export type Call =
   | { op: 'hello'; proto: number }
   | { op: 'subscribe'; ids: string[] }
+  | { op: 'active' }
   | { op: 'begin' | 'end'; id: string }
   | { op: 'set'; id: string; n: number }
   | { op: 'set'; id: string; v: number }
@@ -92,11 +96,13 @@ export interface EngineEvents {
   'mu:state': SlowState
   'mu:error': { op: string; why: string }
   'mu:pause': { on: boolean }
+  'mu:opened': { ms: number }
+  'mu:bye': Record<string, never>
 }
 
 export const SILENT_FRAME: Frame = {
   t: 0, pk: [-120, -120], mo: -120, st: -120, tp: -120, clip: false, gr: [0, 0, 0],
-  play: false, bpm: 120, bpmKnown: false, beats: null, secs: 0, note: 0, sound: false,
+  play: false, bpm: 120, bpmKnown: false, beats: null, secs: 0, note: 0, sound: false, lead: true, fg: true,
 }
 
 export const eqId = (band: number, what: 'On' | 'Type' | 'Freq' | 'Gain' | 'Q') => `eqB${band}${what}`

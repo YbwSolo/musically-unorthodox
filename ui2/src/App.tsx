@@ -104,7 +104,8 @@ export function App() {
           <dt>Drawing</dt><dd>{diag.fps} frames a second (aiming for {diag.target}), {diag.frameMs} ms a frame, slowest {diag.worstMs} ms</dd>
           <dt>Scene</dt><dd>{diag.triangles} triangles in {diag.calls} draw calls; {diag.joints} joints, {diag.clips} clips</dd>
           <dt>Engine</dt><dd>{diag.engineHz} messages a second from the audio engine ({engine.backend.kind})</dd>
-          <dt>Window</dt><dd>{paused ? 'hidden: drawing is stopped' : 'showing'}</dd>
+          <dt>Window</dt><dd>{paused ? 'hidden: drawing is stopped' : 'showing'}{engine.openedMs ? `; ready ${(engine.openedMs / 1000).toFixed(2)} s after it was opened` : ''}</dd>
+          <dt>This window</dt><dd>{engine.frame.lead ? 'the one in use: full frame rate' : 'another MU window is in use: drawing slowly'}; host program in front: {engine.frame.fg ? 'yes' : 'no'}</dd>
           {engine.lastError && (<><dt>Last refusal</dt><dd>{engine.lastError}</dd></>)}
         </dl>
       </aside>

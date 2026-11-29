@@ -142,14 +142,21 @@ public:
 
 WebEditor::WebEditor (mu::MUProcessor& proc)
 {
+    createdAt = juce::Time::getMillisecondCounterHiRes();
     juce::WeakReference<WebEditor> weak (this);
     bridge = std::make_unique<Bridge> (proc, [weak] (const juce::Identifier& id, const juce::var& payload)
     {
         if (weak == nullptr) return;
-        if (id == ev::hello) ++weak->hellos;
        #if JUCE_WEB_BROWSER
         if (weak->browser != nullptr) weak->browser->emitEventIfBrowserIsVisible (id, payload);
+        if (id == ev::hello && ++weak->hellos == 1 && weak->browser != nullptr)
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("ms", juce::roundToInt (juce::Time::getMillisecondCounterHiRes() - weak->createdAt));
+            weak->browser->emitEventIfBrowserIsVisible (kOpenedEvent, juce::var (o));
+        }
        #else
+        if (id == ev::hello) ++weak->hellos;
         juce::ignoreUnused (payload);
        #endif
     });
@@ -169,6 +176,9 @@ WebEditor::~WebEditor()
 {
     bridge->endAllGestures();
    #if JUCE_WEB_BROWSER
+    // Tell the page to fall silent before the web view goes. (JUCE before 8.0.5 could be called by a page's
+    // late message after its web view was destroyed; this build needs 8.0.5 or later for that reason too.)
+    if (browser != nullptr) browser->emitEventIfBrowserIsVisible (ev::bye, juce::var (new juce::DynamicObject()));
     browser.reset();
    #endif
 }

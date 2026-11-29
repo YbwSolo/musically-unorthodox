@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { connect, type Backend } from './backend'
-import { PROTOCOL, SILENT_FRAME, type EqState, type Frame, type Hello, type Options, type ParamMeta, type ParamValue, type SlowState, type Spec } from './protocol'
+import { PROTOCOL, SILENT_FRAME, type Call, type EqState, type Frame, type Hello, type Options, type ParamMeta, type ParamValue, type SlowState, type Spec } from './protocol'
 
 // What the page knows about the engine, kept in one place.
 //
@@ -20,6 +20,8 @@ class Engine {
   eq: EqState | null = null
   state: SlowState | null = null
   paused = false
+  closing = false              // the plugin window is going: say nothing more
+  openedMs = 0                 // how long the plugin window took to become usable, as the plugin measured it
   lastError = ''
   options: Options = { fps: 60, quality: 1, bot: 1 }
   size = 1                    // window size: 0 compact, 1 standard, 2 large
@@ -59,8 +61,20 @@ class Engine {
     b.on('mu:state', (s) => { this.state = s; this.notify('state') })
     b.on('mu:error', (e) => { this.lastError = `${e.op}: ${e.why}`; this.notify('error') })
     b.on('mu:pause', (p) => { this.paused = p.on; this.notify('paused') })
+    b.on('mu:opened', (o) => { this.openedMs = o.ms; this.notify('hello') })
+    b.on('mu:bye', () => { this.closing = true; this.paused = true; this.notify('paused') })
+    // the pointer coming into this window makes it the one that draws at full rate
+    let lastActive = 0
+    window.addEventListener('pointermove', () => {
+      const now = performance.now()
+      if (this.frame.lead || now - lastActive < 700) return
+      lastActive = now
+      this.send({ op: 'active' })
+    })
     b.call({ op: 'hello', proto: PROTOCOL })
   }
+
+  private send(c: Call) { if (!this.closing) this.backend.call(c) }
 
   subscribe(key: string, fn: Listener) {
     let set = this.listeners.get(key)
@@ -77,7 +91,7 @@ class Engine {
     if (!added || this.subscribeTimer) return
     this.subscribeTimer = window.setTimeout(() => {
       this.subscribeTimer = 0
-      if (this.hello) this.backend.call({ op: 'subscribe', ids: [...this.wanted] })
+      if (this.hello) this.send({ op: 'subscribe', ids: [...this.wanted] })
     }, 0)
   }
 
@@ -85,11 +99,11 @@ class Engine {
     if (this.held.has(id)) return
     this.held.add(id)
     this.touched = { id, at: performance.now() }
-    this.backend.call({ op: 'begin', id })
+    this.send({ op: 'begin', id })
   }
   end(id: string) {
     if (!this.held.delete(id)) return
-    this.backend.call({ op: 'end', id })
+    this.send({ op: 'end', id })
   }
   /** Set from a position between 0 and 1. The shown value follows the hand at once; the engine's own figure replaces it when the control is let go. */
   setNorm(id: string, n: number) {
@@ -97,14 +111,14 @@ class Engine {
     const cur = this.values.get(id)
     if (cur) { this.values.set(id, [cur[0], n, cur[2]]); this.notify('p:' + id) }
     this.touched = { id, at: performance.now() }
-    this.backend.call({ op: 'set', id, n })
+    this.send({ op: 'set', id, n })
   }
   /** Set in real units (Hz, dB). */
   setReal(id: string, v: number) {
     const cur = this.values.get(id)
     if (cur) { this.values.set(id, [v, cur[1], cur[2]]); this.notify('p:' + id) }
     this.touched = { id, at: performance.now() }
-    this.backend.call({ op: 'set', id, v })
+    this.send({ op: 'set', id, v })
   }
   /** One complete change: press, set, release. */
   tap(id: string, v: number) { this.begin(id); this.setReal(id, v); this.end(id) }
@@ -112,11 +126,11 @@ class Engine {
   setOption(key: keyof Options, value: number) {
     this.options = { ...this.options, [key]: value }
     this.notify('options')
-    this.backend.call({ op: 'option', key, value })
+    this.send({ op: 'option', key, value })
   }
-  setSize(value: number) { this.size = value; this.notify('options'); this.backend.call({ op: 'size', value }) }
-  goClassic() { this.backend.call({ op: 'interface', value: 'classic' }) }
-  reportStats(data: Record<string, unknown>) { this.backend.call({ op: 'stats', data }) }
+  setSize(value: number) { this.size = value; this.notify('options'); this.send({ op: 'size', value }) }
+  goClassic() { this.send({ op: 'interface', value: 'classic' }) }
+  reportStats(data: Record<string, unknown>) { this.send({ op: 'stats', data }) }
 }
 
 export const engine = new Engine()

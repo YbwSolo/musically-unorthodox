@@ -11,6 +11,8 @@ namespace mu2
 {
 // sent to the page just before the engine stops talking to it (window hidden) and when it starts again
 inline const juce::Identifier kPauseEvent { "mu:pause" };
+// sent once, after the page's first hello: how long the window took to become usable
+inline const juce::Identifier kOpenedEvent { "mu:opened" };
 
 class WebEditor : public juce::Component
 {
@@ -37,6 +39,7 @@ private:
     std::unique_ptr<Bridge> bridge;
     bool wasShowing = false;
     int hellos = 0;
+    double createdAt = 0.0;
     JUCE_DECLARE_WEAK_REFERENCEABLE (WebEditor)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WebEditor)
 };

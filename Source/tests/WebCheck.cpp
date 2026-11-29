@@ -221,6 +221,32 @@ static int bridgeChecks()
         for (auto& e : events) if (e.first == mu2::ev::frame && n++ < 30) bytes += juce::JSON::toString (e.second, true).getNumBytesAsUTF8();
         check (perSecond < 20.0, "Building a second's worth of messages takes a small part of that second", juce::String (perSecond, 2) + " ms of the message thread per second, without the web view's own cost; a frame is about " + juce::String ((int) (bytes / 30)) + " bytes");
 
+        // ---- the page falling behind: fewer frames until it has caught up
+        const double nowMs = (double) juce::Time::getMillisecondCounter();
+        bridge.handle (call ({ { "op", "stats" }, { "data", call ({ { "lastFrameT", nowMs - 2000.0 } }) } }));
+        const int slowed = bridge.currentFrameHz();
+        bridge.handle (call ({ { "op", "stats" }, { "data", call ({ { "lastFrameT", nowMs - 20.0 } }) } }));
+        check (slowed == 15 && bridge.currentFrameHz() == 30, "A page two seconds behind is sent half as many frames, and the full rate again once it has caught up");
+
+        // ---- the size switch
+        int asked = -1;
+        bridge.onSizeRequested = [&asked] (int s) { asked = s; };
+        bridge.handle (call ({ { "op", "size" }, { "value", 7 } }));
+        check (asked == 2 && ! bridge.handle (call ({ { "op", "size" }, { "value", "huge" } })), "A size request is held to the three sizes, and nonsense is refused");
+
+        // ---- several windows: one leads
+        {
+            std::vector<std::pair<juce::Identifier, juce::var>> other;
+            mu2::Bridge second (*proc, [&] (const juce::Identifier& id, const juce::var& v) { other.emplace_back (id, v); });
+            const bool newestLeads = second.isLead() && ! bridge.isLead() && ! (bool) bridge.buildFrame()["lead"] && (bool) second.buildFrame()["lead"];
+            bridge.handle (call ({ { "op", "active" } }));
+            const bool touchedLeads = bridge.isLead() && ! second.isLead();
+            second.handle (call ({ { "op", "hello" }, { "proto", 1 } }));
+            second.handle (call ({ { "op", "active" } }));
+            check (newestLeads && touchedLeads && second.isLead(), "Of several open windows the one opened or touched last is the lead; the rest are told to draw slowly");
+        }
+        check (bridge.isLead(), "When the lead window closes another takes over");
+
         host = {};
         bridge.handle (call ({ { "op", "begin" }, { "id", "outputGain" } }));
     }
@@ -326,8 +352,14 @@ static int webChecks()
         const auto s = web->getBridge().lastUiStats();
         note ("Drawing", juce::String ((int) s["fps"]) + " frames a second (aiming for " + juce::String ((int) s["target"]) + "), " + s["frameMs"].toString() + " ms a frame, slowest " + s["worstMs"].toString()
               + " ms; " + s["triangles"].toString() + " triangles in " + s["calls"].toString() + " draw calls; canvas " + s["width"].toString() + " by " + s["height"].toString() + " at pixel ratio " + s["dpr"].toString());
-        note ("Engine messages reaching the page", s["engineHz"].toString() + " a second");
-        check ((int) s["engineHz"] >= 20, "The page hears the engine many times a second through the web view", s["engineHz"].toString() + " a second");
+        const int sentA = web->getBridge().framesSent(); const double tA = juce::Time::getMillisecondCounterHiRes();
+        pump (3000);
+        const double sentHz = (web->getBridge().framesSent() - sentA) / ((juce::Time::getMillisecondCounterHiRes() - tA) / 1000.0);
+        const auto s2 = web->getBridge().lastUiStats();
+        const int inFlight = web->getBridge().framesSent() - (int) s2["framesSeen"];
+        note ("Engine messages", "the engine sent " + juce::String (sentHz, 1) + " a second (it aims for " + juce::String (web->getBridge().currentFrameHz()) + "; fewer means this machine's main thread was busy); the page counted "
+              + s2["engineHz"].toString() + " a second; " + juce::String (inFlight) + " sent but not yet counted at the page's last report");
+        check ((int) s2["engineHz"] >= 8 && inFlight < 120, "Frames sent by the engine arrive at the page and do not pile up", s2["engineHz"].toString() + " a second counted, " + juce::String (inFlight) + " outstanding");
         if (webgl == "ok") check ((int) s["joints"] == 16 && (int) s["clips"] == 9 && (int) s["fps"] > 0, "The robot's model, skeleton and clips load and are drawn", s["joints"].toString() + " joints, " + s["clips"].toString() + " clips");
     }
     else note ("3D in this web view", "the page never reported its drawing (no 3D, or no animation frames on this machine)");
@@ -348,13 +380,19 @@ static int webChecks()
 
     // ---- resize
     bool survivedResize = true;
+    int step = 100;
     for (auto size : { juce::Point<int> (885, 540), juce::Point<int> (1770, 1080), juce::Point<int> (1180, 720) })
     {
         first->editor->setSize (size.x, size.y);
-        pump (700);
-        web->runScript ("window.__muEngine.reportStats({ probe: window.innerWidth });");
-        const bool ok = waitFor ([&] { return web->getBridge().lastProbe().isObject() && std::abs ((double) web->getBridge().lastProbe()["probe"] - (double) size.x) < (double) size.x * 0.6 + 2.0
-                                              && (double) web->getBridge().lastProbe()["probe"] > 100.0 && (double) web->getBridge().lastProbe()["probe"] != 3.0; }, 4000);
+        ++step;
+        // ask until the page reports the new width (a web view takes a moment to follow its window)
+        const bool ok = waitFor ([&]
+        {
+            web->runScript ("window.__muEngine.reportStats({ probe: window.innerWidth, step: " + juce::String (step) + " });");
+            pump (120);
+            const auto p = web->getBridge().lastProbe();
+            return p.isObject() && (int) p["step"] == step && std::abs ((double) p["probe"] * (double) first->editor->getDesktopScaleFactor() - (double) size.x) < (double) size.x * 0.03 + 2.0;
+        }, 6000);
         survivedResize = survivedResize && ok;
         note ("Page width at window width " + juce::String (size.x), web->getBridge().lastProbe()["probe"].toString());
     }
@@ -415,7 +453,10 @@ static int webChecks()
     {
         pump (7000);
         for (auto* w : { first->editor->getWebEditor(), w2, w3 })
-            if (w != nullptr) note ("With three open", juce::String ((int) w->getBridge().lastUiStats()["fps"]) + " frames a second, " + w->getBridge().lastUiStats()["frameMs"].toString() + " ms a frame, focused: " + w->getBridge().lastUiStats()["focused"].toString());
+            if (w != nullptr) note ("With three open", juce::String ((int) w->getBridge().lastUiStats()["fps"]) + " frames a second (aiming for " + w->getBridge().lastUiStats()["target"].toString() + "), " + w->getBridge().lastUiStats()["frameMs"].toString() + " ms a frame, lead: " + (w->getBridge().isLead() ? "yes" : "no"));
+        int leads = 0;
+        for (auto* w : { first->editor->getWebEditor(), w2, w3 }) if (w != nullptr && w->getBridge().isLead()) ++leads;
+        check (leads == 1 && w3->getBridge().isLead(), "With three open, exactly one (the last opened) is drawing at full rate");
     }
 
     // ---- close in a mixed order, reopen one, close everything

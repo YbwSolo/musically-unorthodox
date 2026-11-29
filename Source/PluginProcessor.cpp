@@ -2808,9 +2808,13 @@ void MUProcessor::setStateInformation (const void* data, int sizeInBytes)
     }
 }
 
+// The track's name is a plain string in JUCE up to 8.0.4 and an optional one from 8.0.5: this reads either.
+static juce::String trackNameFrom (const juce::String& name) { return name; }
+template <typename Text> static juce::String trackNameFrom (const std::optional<Text>& name) { return name.has_value() ? juce::String (*name) : juce::String(); }
+
 void MUProcessor::updateTrackProperties (const TrackProperties& properties)
 {
-    if (properties.name.isNotEmpty()) trackName = properties.name;
+    if (const auto name = trackNameFrom (properties.name); name.isNotEmpty()) trackName = name;
     if (bus->onSessionChanged) bus->onSessionChanged();
 }
 

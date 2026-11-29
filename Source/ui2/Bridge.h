@@ -29,6 +29,7 @@ namespace ev
     inline const juce::Identifier spec   { "mu:spec" };     // the spectrum before and after the chain
     inline const juce::Identifier state  { "mu:state" };    // slow things: role, preset, assistant stages, tutor, lessons
     inline const juce::Identifier error  { "mu:error" };    // a call that was refused, and why
+    inline const juce::Identifier bye    { "mu:bye" };      // the window is closing: the page must send nothing more
 }
 // the one event the page sends
 inline const juce::Identifier kCall { "mu:call" };
@@ -66,6 +67,11 @@ public:
     int refusedCalls() const { return refused; }
     juce::var lastUiStats() const { return uiStats; }       // what the page last reported about its own drawing
     int uiStatsCount() const { return statsSeen; }          // how many such reports have arrived
+    int framesSent() const { return sentFrames; }
+    int currentFrameHz() const { return frameHz; }          // 30, or less while the page is not keeping up
+    // Of all the windows open in this program, one is the lead: the one opened or touched last. Only the lead
+    // is asked to draw at full rate; the others are told to draw slowly. (Message thread only.)
+    bool isLead() const { return lead() == this; }
     juce::var lastProbe() const { return probe; }           // a value the page was asked to send back (the web check uses it)
     static constexpr int kCurvePoints = 96, kSpecPoints = 96, kMaxSubscriptions = 512;
     static float curveHz (int i) { return 20.0f * std::pow (1000.0f, (float) i / (float) (kCurvePoints - 1)); }
@@ -88,6 +94,9 @@ private:
     juce::var describe (juce::RangedAudioParameter&) const;
     static juce::var valueOf (juce::RangedAudioParameter&);
     void flushParams();
+    static Bridge*& lead();
+    static std::vector<Bridge*>& all();
+    void takeLead() { lead() = this; }
 
     mu::MUProcessor& proc;
     Emit emit;
@@ -99,7 +108,7 @@ private:
     juce::uint64 lastEqHash = 0;
     juce::String lastState;
     juce::var uiStats, probe;
-    int statsSeen = 0;
+    int statsSeen = 0, sentFrames = 0;
     int frameHz = 30;
     JUCE_DECLARE_WEAK_REFERENCEABLE (Bridge)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Bridge)

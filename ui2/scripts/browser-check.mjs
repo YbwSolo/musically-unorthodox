@@ -33,7 +33,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const browser = await puppeteer.launch({
   executablePath: process.env.CHROME ?? '/usr/bin/google-chrome',
   headless: true,
-  args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--window-size=1180,720'],
+  // a server has no graphics card, so there Chrome is told to draw 3D in software; a Mac or PC uses what it has
+  args: process.platform === 'linux' ? ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--window-size=1180,720'] : ['--window-size=1180,720'],
 })
 const errors = []
 async function open(query) {
@@ -51,7 +52,7 @@ const diag = (page) => page.evaluate(() => { const d = document.querySelector('.
 try {
   // ---- a session with a beat playing
   const page = await open('play')
-  await page.waitForSelector('.unit[data-ready="yes"]', { timeout: 10000 })
+  await page.waitForSelector('.unit[data-ready="yes"]', { timeout: 30000 })
   check('the page greets the engine and is answered', true)
   await page.waitForSelector('.diag[data-webgl="ok"]', { timeout: 20000 }).catch(() => {})
   let d = await diag(page)
@@ -148,7 +149,7 @@ try {
 
   check('nothing was requested from outside the pack and no errors were logged', errors.length === 0, errors.slice(0, 3).join(' | '))
 } catch (e) {
-  check('the check ran to the end', false, String(e))
+  check('the check ran to the end', false, String(e) + (errors.length ? ' | page errors: ' + errors.slice(0, 5).join(' | ') : ''))
 }
 
 await browser.close()

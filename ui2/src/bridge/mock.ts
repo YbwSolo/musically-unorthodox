@@ -73,7 +73,7 @@ export function createMockBackend(mode: string): Backend {
     const f: Frame = {
       t: performance.now(), pk: [clipping ? 0.3 : level + 3, clipping ? 0.1 : level + 2.2], mo: level - 6, st: playing ? -17 : -120, tp: clipping ? 0.3 : level + 3.4, clip: clipping,
       gr: [playing ? 5 * kick : 0, playing ? Math.max(0, 2 * Math.sin(secs * 3)) : 0, 0], play: playing, bpm, bpmKnown: true, beats: playing ? beats : null, secs,
-      note: playing ? 57 + 5 * Math.sin(secs * 0.9) : 0, sound: playing,
+      note: playing ? 57 + 5 * Math.sin(secs * 0.9) : 0, sound: playing, lead: true, fg: true,
     }
     send('mu:frame', f)
     if (bypass !== state.bypass) { state.bypass = bypass; send('mu:state', state) }
