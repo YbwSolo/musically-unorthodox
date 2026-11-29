@@ -25,7 +25,7 @@ export function Choice({ id, label, keys }: { id: string; label?: string; keys?:
       {title && <span className="legend">{title}</span>}
       <div className="stepper">
         <button aria-label="Previous" onClick={() => step(-1)}>‹</button>
-        <span className="lcd lcd-small stepper-read">{value?.[2] ?? '--'}</span>
+        <span className="lcd lcd-small stepper-read" title={value?.[2] ?? ''}>{value?.[2] ?? '--'}</span>
         <button aria-label="Next" onClick={() => step(1)}>›</button>
       </div>
     </div>

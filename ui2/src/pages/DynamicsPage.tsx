@@ -130,7 +130,8 @@ export function DynamicsPage() {
           <Strip label="Closing" max={40} read={() => (fresh() ? engine.dyn!.gate : 0)} />
         </Module>
         <Module title="Compressor" power="compEnabled" className="module-comp"
-          tools={<><Choice id="compStyle" label="" keys /><button className="plate-button plate-small" onClick={() => engine.action('comp.auto')}>Auto set</button></>}>
+          tools={<button className="plate-button plate-small" onClick={() => engine.action('comp.auto')}>Auto set</button>}>
+          <div className="comp-style"><Choice id="compStyle" label="Style" keys /></div>
           <div className="module-controls comp-main">
             <Knob id="compThreshold" label="Threshold" /><Knob id="compRatio" label="Ratio" /><Knob id="compAttack" label="Attack" /><Knob id="compRelease" label="Release" />
           </div>
@@ -141,7 +142,7 @@ export function DynamicsPage() {
         </Module>
         <Module title="De-esser" power="dsOn">
           <div className="module-controls"><Knob id="dsFreq" label="Frequency" size="md" /><Knob id="dsThreshold" label="Threshold" size="md" /></div>
-          <div className="module-controls"><Knob id="dsRange" label="Range" size="sm" /><Choice id="dsMode" label="Mode" /></div>
+          <div className="module-controls"><Knob id="dsRange" label="Range" size="sm" /><Choice id="dsMode" label="Mode" keys={false} /></div>
           <Strip label="Esses" max={18} read={() => (fresh() ? engine.dyn!.ds : 0)} />
         </Module>
       </div>

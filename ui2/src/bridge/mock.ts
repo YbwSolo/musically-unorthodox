@@ -125,6 +125,9 @@ export function createMockBackend(mode: string): Backend {
     { name: 'Melodic vocal', category: 'Vocals', role: 'Lead vocal', about: 'Smoother, with pitch correction and a longer plate.', set: { compThreshold: -22, compRatio: 3.5, rvMix: 24 } },
     { name: 'Tight 808', category: 'Drums and bass', role: 'Bass / 808', about: 'Keeps the 808 even from note to note and in the middle.', set: { compThreshold: -16, compRatio: 4, rvMix: 0 } },
     { name: 'Streaming master', category: 'Master', role: 'Master', about: 'Loudness and ceiling for streaming services.', set: { compThreshold: -10, compRatio: 1.5, rvMix: 0 } },
+    { name: 'Clean slate', category: 'Utility', role: 'Auto detect', about: 'Everything off.', set: { compThreshold: -18, compRatio: 3, rvMix: 0 } },
+    { name: 'Piano', category: 'Instruments', role: 'Melody', about: 'Gentle control for keys.', set: { compThreshold: -18, compRatio: 2, rvMix: 12 } },
+    { name: 'Two-track beat', category: 'Beat', role: 'Beat (2-track)', about: 'Makes room for a vocal on a bounced beat.', set: { compThreshold: -12, compRatio: 2, rvMix: 0 } },
   ]
   const sounds = [{ name: 'Wide chorus', about: 'Doubles either side and a long plate.' }, { name: 'Telephone', about: 'The voice down a phone line.' }]
   const toolPresets = [{ name: 'Tight room', about: 'Short and close.' }, { name: 'Big hall', about: 'Long and far away.' }]
@@ -132,7 +135,7 @@ export function createMockBackend(mode: string): Backend {
   const presetList = (): PresetList => ({
     chains: chains.map((c, i) => ({ i, name: c.name, about: c.about, category: c.category, role: c.role })),
     sounds: sounds.map((p, i) => ({ i, ...p })),
-    tools: [{ id: 'tune', name: 'Tune', about: 'Pitch correction.', loaded: '', presets: [] }, { id: 'reverb', name: 'Reverb', about: 'Nine spaces.', loaded: '', presets: toolPresets.map((p, i) => ({ i, ...p })) }],
+    tools: ['Tune', 'Doubler', 'Delay', 'Reverb', 'Harmony', 'Shift', 'Phone', 'Lo-fi', 'Motion', 'Chop'].map((name) => ({ id: name.toLowerCase(), name, about: '', loaded: '', presets: toolPresets.map((p, i) => ({ i, ...p })) })),
     mine, loaded: state.preset, edited: !!state.edited, sound: state.sound })
 
   // ---- MU-01's conversation: the same shape as the plugin's, with a handful of canned readings

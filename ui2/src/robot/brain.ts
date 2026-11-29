@@ -173,7 +173,7 @@ export function stepBot(m: BotMemory, input: BotInput, dt: number): BotOutput {
   else if (state && state.mastering > 0 && state.mastering < MASTER_DONE) line = 'Working on the master.'
   else if (state?.tutorBusy) line = 'Thinking about your question.'
   else if (input.offer) line = 'You are hearing my change. Keep it, or put it back.'
-  else if (input.booth) line = 'In the practice booth. Nothing here touches your mix.'
+  else if (input.booth) line = 'Practice booth: your mix is not touched.'
   else if (input.touching) line = 'Following your changes on the console.'
   else if (playing) line = frame.bpmKnown ? `Playing at ${Math.round(frame.bpm)} BPM.` : 'Playing.'
   else if (live && frame.sound) line = 'Hearing sound, but the song is stopped.'

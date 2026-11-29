@@ -99,7 +99,7 @@ describe('the robot shows what the conversation and the lessons are really doing
     expect(run(newMemory(), input({ frame: playing }), 1).base).toBe('Groove')        // and not otherwise
   })
   it('says when the practice booth, not the track, is what is being heard', () => {
-    expect(run(newMemory(), input({ booth: true }), 0.5).line).toContain('practice booth')
+    expect(run(newMemory(), input({ booth: true }), 0.5).line).toContain('Practice booth')
     expect(run(newMemory(), input(), 0.5).line).toBe('Standing by.')
   })
   it('thinks while the plugin listens to the track', () => {
