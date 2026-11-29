@@ -210,6 +210,39 @@ bool Bridge::handle (const juce::var& message)
         return true;
     }
 
+    if (op == "command")
+    {
+        // The command system does all the checking; the bridge only carries the request and the answer.
+        // `ref` is the page's own number for the request, echoed so it can match the answer to it.
+        auto& center = proc.commands;
+        const auto action = message["action"].toString();
+        auto* answer = new juce::DynamicObject();
+        answer->setProperty ("action", action);
+        if (message.hasProperty ("ref")) answer->setProperty ("ref", message["ref"]);
+        const int token = isNumber (message["token"]) ? (int) message["token"] : 0;
+        if (action == "list") answer->setProperty ("commands", center.catalogue());
+        else if (action == "plan")
+        {
+            const auto plan = center.plan (message["commands"]);
+            answer->setProperty ("ok", plan.ok()); answer->setProperty ("token", plan.token);
+            if (! plan.ok()) answer->setProperty ("error", plan.error);
+            juce::Array<juce::var> lines; for (auto& l : plan.summary) lines.add (l);
+            answer->setProperty ("summary", lines);
+            juce::Array<juce::var> changes;
+            for (auto& c : plan.changes) { auto* o = new juce::DynamicObject(); o->setProperty ("id", c.paramId); o->setProperty ("label", c.label); o->setProperty ("from", c.fromText); o->setProperty ("to", c.toText); changes.add (o); }
+            answer->setProperty ("changes", changes);
+        }
+        else if (action == "preview") answer->setProperty ("ok", center.preview (token, (bool) message["on"]));
+        else if (action == "apply")   answer->setProperty ("ok", center.apply (token));
+        else if (action == "discard") { center.discard (token); answer->setProperty ("ok", true); }
+        else if (action == "undo")    answer->setProperty ("did", center.undo());
+        else if (action == "redo")    answer->setProperty ("did", center.redo());
+        else if (action != "status")  return refuse (op, "unknown command action");
+        answer->setProperty ("canUndo", center.canUndo()); answer->setProperty ("canRedo", center.canRedo()); answer->setProperty ("previewing", center.previewing());
+        if (emit) emit (ev::command, juce::var (answer));
+        return true;
+    }
+
     if (op == "update")
     {
         // the same two things the classic interface's buttons do; the updater itself decides what is allowed

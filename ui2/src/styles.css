@@ -68,7 +68,17 @@ button { font: inherit; color: inherit; }
 
 /* ------------------------------------------------------------------ deck */
 .deck { display: grid; grid-template-columns: 35rem 1fr; gap: 1.4rem; min-height: 0; }
-.bay { display: grid; grid-template-rows: 1fr 3.4rem; gap: 0.8rem; min-height: 0; }
+.bay { display: grid; grid-template-rows: minmax(0, 1fr) 3.4rem auto; gap: 0.8rem; min-height: 0; }
+/* asking MU-01: a request line under his window, and his answer */
+.ask { display: grid; gap: 0.6rem; min-width: 0; }
+.ask-line { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 0.5rem; }
+.ask-input { min-width: 0; height: 3.2rem; padding: 0 0.9rem; border: 0.1rem solid #000; border-radius: 0.4rem; background: var(--lcd-bg); color: var(--yellow); font: inherit; font-size: 1.15rem; box-shadow: inset 0 0.2rem 0.5rem rgba(0,0,0,0.9), 0 0.1rem 0 rgba(255,255,255,0.08); }
+.ask-input::placeholder { color: rgba(251,242,13,0.42); }
+.ask-line .plate-button, .ask-keys .plate-button { height: 3.2rem; padding: 0 0.9rem; font-size: 1.05rem; }
+.ask-plan, .ask-reply { padding: 0.7rem 0.9rem; border-radius: 0.4rem; background: var(--lcd-bg); color: var(--yellow); font-size: 1.1rem; box-shadow: inset 0 0.2rem 0.5rem rgba(0,0,0,0.9); }
+.ask-plan ul { margin: 0 0 0.6rem; padding: 0; list-style: none; display: grid; gap: 0.2rem; max-height: 7.5rem; overflow: auto; }
+.ask-keys { display: flex; gap: 0.5rem; }
+.ask-keep { background: linear-gradient(180deg, #fffb6b, var(--yellow) 50%, #cfc700); color: #0a0a0a; }
 .bay-frame {
   position: relative; min-height: 0; padding: 0.7rem; border-radius: 0.9rem;
   background: linear-gradient(145deg, #3b3b3f, #151517 40%, #2a2a2d 100%);

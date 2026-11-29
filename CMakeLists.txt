@@ -146,6 +146,7 @@ target_sources(MusicallyUnorthodox PRIVATE
     Source/state/UserPresets.cpp
     Source/session/SessionBus.cpp
     Source/update/Updater.cpp
+    Source/command/CommandCenter.cpp
     Source/ai/LocalAI.cpp
     Source/ai/TutorKnowledge.cpp
     Source/dsp/SpectrumAnalyzer.cpp

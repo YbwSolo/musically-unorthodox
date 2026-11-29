@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { connect, type Backend } from './backend'
-import { PROTOCOL, SILENT_FRAME, type Call, type EqState, type Frame, type Hello, type Options, type ParamMeta, type ParamValue, type SlowState, type Spec } from './protocol'
+import { PROTOCOL, SILENT_FRAME, type Call, type CommandAnswer, type CommandRequest, type EqState, type Frame, type Hello, type Options, type ParamMeta, type ParamValue, type SlowState, type Spec } from './protocol'
 
 // What the page knows about the engine, kept in one place.
 //
@@ -65,6 +65,11 @@ class Engine {
     b.on('mu:eq', (e) => { this.eq = e; this.notify('eq') })
     b.on('mu:state', (s) => { this.state = s; this.notify('state') })
     b.on('mu:error', (e) => { this.lastError = `${e.op}: ${e.why}`; this.notify('error') })
+    b.on('mu:command', (a) => {
+      this.history = { canUndo: a.canUndo, canRedo: a.canRedo, previewing: a.previewing }
+      this.notify('history')
+      if (a.ref !== undefined) { const done = this.waiting.get(a.ref); this.waiting.delete(a.ref); done?.(a) }
+    })
     b.on('mu:pause', (p) => { this.paused = p.on; this.notify('paused') })
     b.on('mu:opened', (o) => { this.openedMs = o.ms; this.notify('hello') })
     b.on('mu:bye', () => { this.closing = true; this.paused = true; this.notify('paused') })
@@ -142,6 +147,28 @@ class Engine {
   }
   setSize(value: number) { this.size = value; this.notify('options'); this.send({ op: 'size', value }) }
   update(action: 'check' | 'install') { this.send({ op: 'update', action }) }
+
+  // ---- commands: the checked, previewable, undoable way to change settings without a hand on a control
+  history = { canUndo: false, canRedo: false, previewing: 0 }
+  private waiting = new Map<number, (a: CommandAnswer) => void>()
+  private nextRef = 1
+  private ask(call: Omit<Extract<Call, { op: 'command' }>, 'op' | 'ref'>): Promise<CommandAnswer> {
+    return new Promise((resolve) => {
+      const ref = this.nextRef++
+      this.waiting.set(ref, resolve)
+      this.send({ op: 'command', ref, ...call })
+      window.setTimeout(() => { if (this.waiting.delete(ref)) resolve({ action: call.action, ok: false, error: 'The plugin did not answer.', canUndo: false, canRedo: false, previewing: 0 }) }, 4000)
+    })
+  }
+  /** every command there is, with each setting's range and choices */
+  commandList() { return this.ask({ action: 'list' }) }
+  /** check a request and get back what it would change; nothing is changed yet */
+  plan(commands: CommandRequest[]) { return this.ask({ action: 'plan', commands }) }
+  preview(token: number, on: boolean) { return this.ask({ action: 'preview', token, on }) }
+  apply(token: number) { this.touched = { id: 'command', at: performance.now() }; return this.ask({ action: 'apply', token }) }
+  discard(token: number) { return this.ask({ action: 'discard', token }) }
+  undo() { this.touched = { id: 'command', at: performance.now() }; return this.ask({ action: 'undo' }) }
+  redo() { this.touched = { id: 'command', at: performance.now() }; return this.ask({ action: 'redo' }) }
   goClassic() { this.send({ op: 'interface', value: 'classic' }) }
   reportStats(data: Record<string, unknown>) { this.send({ op: 'stats', data }) }
 }

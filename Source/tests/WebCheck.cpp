@@ -232,6 +232,31 @@ static int bridgeChecks()
         check (bridge.buildState()["update"].hasProperty ("phase") && ! bridge.handle (call ({ { "op", "update" }, { "action", "format the disk" } })),
                "The page is told the update state, and only a check or an install can be asked for");
 
+        // ---- commands through the bridge: a plan, an audition, keeping it, and undo, each answered with where things stand
+        {
+            const float before = proc->getParam (ids::compRatio);
+            auto cmd = [] (const char* name, std::initializer_list<std::pair<const char*, juce::var>> settings)
+            {
+                auto* o = new juce::DynamicObject(); o->setProperty ("do", name);
+                for (auto& s : settings) o->setProperty (s.first, s.second);
+                return juce::var (o);
+            };
+            bridge.handle (call ({ { "op", "command" }, { "action", "plan" }, { "ref", 11 }, { "commands", juce::var (juce::Array<juce::var> { cmd ("comp.set", { { "ratio", 6.0 } }) }) } }));
+            const auto plan = last (mu2::ev::command);
+            const int token = (int) plan["token"];
+            const bool planned = (bool) plan["ok"] && (int) plan["ref"] == 11 && token > 0 && plan["summary"].size() == 1 && std::abs (proc->getParam (ids::compRatio) - before) < 1.0e-4f;
+            bridge.handle (call ({ { "op", "command" }, { "action", "apply" }, { "token", token } }));
+            const bool applied = std::abs (proc->getParam (ids::compRatio) - 6.0f) < 0.01f && (bool) last (mu2::ev::command)["canUndo"];
+            bridge.handle (call ({ { "op", "command" }, { "action", "undo" } }));
+            const bool undone = std::abs (proc->getParam (ids::compRatio) - before) < 0.01f && (bool) last (mu2::ev::command)["canRedo"];
+            bridge.handle (call ({ { "op", "command" }, { "action", "plan" }, { "commands", juce::var (juce::Array<juce::var> { cmd ("comp.set", { { "ratio", 900.0 } }) }) } }));
+            const bool refusedBad = ! (bool) last (mu2::ev::command)["ok"] && last (mu2::ev::command)["error"].toString().contains ("between");
+            bridge.handle (call ({ { "op", "command" }, { "action", "list" } }));
+            const bool listed = last (mu2::ev::command)["commands"].size() >= 10;
+            check (planned && applied && undone && refusedBad && listed && ! bridge.handle (call ({ { "op", "command" }, { "action", "run" } })),
+                   "Commands travel the bridge: planned without changing anything, kept, undone, and a bad value refused with the reason", plan["summary"][0].toString());
+        }
+
         // ---- the size switch
         int asked = -1;
         bridge.onSizeRequested = [&asked] (int s) { asked = s; };

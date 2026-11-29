@@ -1000,6 +1000,75 @@ int main()
                        "new " + juce::String (fresh.getEngineVersion()) + ", reopened " + juce::String (reopened.getEngineVersion()) + ", pre-2.0 song " + juce::String (oldStaysOld ? 1 : 0));
             }
         }
+        // ---- the command system: the only way anything but a hand on a control changes the settings
+        {
+            auto& cc = vocal->commands;
+            auto near = [] (float a, float b, float tolerance) { return std::abs (a - b) <= tolerance; };
+            auto req = [] (const char* json) { return juce::JSON::parse (json); };
+            check (cc.missingParameters().isEmpty(), "Commands: every setting in the catalogue is a real parameter", cc.missingParameters().joinIntoString (", "));
+            const auto cat = cc.catalogue();
+            bool described = cat.isArray() && cat.size() >= 10;
+            juce::String ranges;
+            if (described)
+                for (auto& c : *cat.getArray())
+                    if (c["do"].toString() == "comp.set")
+                    {
+                        const auto thr = c["args"]["threshold"], style = c["args"]["style"];
+                        described = thr["type"].toString() == "number" && (double) thr["min"] < (double) thr["max"] && style["type"].toString() == "choice" && style["choices"].size() == 5;
+                        ranges = "threshold " + thr["min"].toString() + " to " + thr["max"].toString() + " " + thr["unit"].toString() + ", " + juce::String (style["choices"].size()) + " styles";
+                    }
+            check (described, "Commands: the catalogue gives every setting's range, unit and choices, read from the plugin itself", juce::String (cat.size()) + " commands; compressor " + ranges);
+
+            // refused requests change nothing, and say why
+            const float thr0 = vocal->getParam (ids::compThreshold), ratio0 = vocal->getParam (ids::compRatio);
+            struct Bad { const char* json; const char* expect; };
+            const Bad bad[] = {
+                { R"([{"do":"comp.set","threshold":-500}])", "must be between" },
+                { R"([{"do":"comp.set","threshold":"loud"}])", "takes a number" },
+                { R"([{"do":"comp.set","colour":3}])", "no setting called" },
+                { R"([{"do":"shell.run","cmd":"rm -rf /"}])", "no command called" },
+                { R"([{"do":"eq.band","gain":3}])", "band must be" },
+                { R"([{"do":"eq.band","band":9,"gain":3}])", "band must be" },
+                { R"([{"do":"comp.set","style":"Nuclear"}])", "is one of" },
+                { R"([{"do":"comp.set"}])", "nothing to change" },
+                { R"({"do":"comp.set","ratio":4})", "list of commands" },
+                { R"([{"do":"comp.set","ratio":8},{"do":"comp.set","threshold":9999}])", "must be between" },      // one bad command refuses the whole request
+            };
+            int refused = 0; juce::String firstWrong;
+            for (auto& b : bad)
+            {
+                const auto p = cc.plan (req (b.json));
+                if (! p.ok() && p.error.contains (b.expect) && p.changes.empty()) ++refused; else if (firstWrong.isEmpty()) firstWrong = juce::String (b.json) + " -> " + p.error;
+            }
+            check (refused == (int) std::size (bad) && near (vocal->getParam (ids::compThreshold), thr0, 1.0e-4f) && near (vocal->getParam (ids::compRatio), ratio0, 1.0e-4f),
+                   "Commands: unknown commands, unknown settings, wrong types and out-of-range values are refused with the reason, and change nothing", juce::String (refused) + " of " + juce::String ((int) std::size (bad)) + " refused. " + firstWrong);
+
+            // a good request becomes a plan in words; planning alone changes nothing
+            auto plan = cc.plan (req (R"([{"do":"comp.set","on":true,"threshold":-24,"ratio":4,"style":"Vocal"},{"do":"eq.band","band":3,"on":true,"gain":-3.5,"freq":320}])"));
+            const bool untouched = near (vocal->getParam (ids::compThreshold), thr0, 1.0e-4f);
+            check (plan.ok() && plan.changes.size() >= 4 && untouched && plan.summary.joinIntoString ("|").contains ("-24"), "Commands: a valid request becomes a plan in plain words, and planning changes nothing", plan.summary.joinIntoString (" | "));
+
+            // audition, go back, then keep
+            cc.preview (plan.token, true);
+            const bool heard = near (vocal->getParam (ids::compThreshold), -24.0f, 0.01f) && near (vocal->getParam (ids::eqBandGain (2)), -3.5f, 0.01f) && (int) vocal->getParam (ids::compStyle) == 4;
+            cc.preview (plan.token, false);
+            const bool back = near (vocal->getParam (ids::compThreshold), thr0, 0.01f) && ! cc.canUndo();
+            cc.apply (plan.token);
+            const bool kept = near (vocal->getParam (ids::compThreshold), -24.0f, 0.01f) && near (vocal->getParam (ids::compRatio), 4.0f, 0.01f) && cc.canUndo();
+            check (heard && back && kept, "Commands: a plan can be auditioned, taken back, and then kept", juce::String (heard ? "heard, " : "NOT heard, ") + (back ? "back, " : "NOT back, ") + (kept ? "kept" : "NOT kept"));
+
+            // undo and redo move the whole request as one step
+            const auto undone = cc.undo();
+            const bool u = near (vocal->getParam (ids::compThreshold), thr0, 0.01f) && near (vocal->getParam (ids::compRatio), ratio0, 0.01f) && cc.canRedo() && ! cc.canUndo();
+            cc.redo();
+            const bool r = near (vocal->getParam (ids::compThreshold), -24.0f, 0.01f) && near (vocal->getParam (ids::eqBandFreq (2)), 320.0f, 0.5f) && cc.canUndo();
+            cc.undo();
+            check (u && r && undone.isNotEmpty(), "Commands: undo and redo move a whole request as one step", undone.substring (0, 110));
+            // a request for what is already so is accepted and is no change
+            const auto same = cc.plan (req (("[{\"do\":\"comp.set\",\"ratio\":" + juce::String (vocal->getParam (ids::compRatio), 3) + "}]").toRawUTF8()));
+            check (same.ok() && same.changes.empty(), "Commands: asking for what is already set is accepted and changes nothing");
+        }
+
         vocal->clearGraph();
         vocal->setParam (ids::tuneMode, 0.0f); vocal->setParam (ids::tuneOn, 0.0f);
 

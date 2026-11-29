@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { engine, useGovernor, useHello, useOptions, usePaused, useSize, useSlowState } from './bridge/engine'
 import { EqDisplay } from './eq/EqDisplay'
 import { Circuit } from './hw/Circuit'
+import { AskBar } from './assistant/AskBar'
 import { Knob } from './hw/Knob'
 import { Meters } from './hw/Meters'
 import { Switch } from './hw/Switch'
@@ -82,6 +83,7 @@ export function App() {
             <i className="post post-tl" /><i className="post post-tr" /><i className="post post-bl" /><i className="post post-br" />
           </div>
           <div className="lcd bay-line" role="status">{diag.line}</div>
+          <AskBar />
         </section>
 
         <section className="rack">

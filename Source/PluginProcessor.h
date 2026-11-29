@@ -5,6 +5,7 @@
 #include "state/ParameterIDs.h"
 #include "state/ParameterLayout.h"
 #include "state/ChainPresets.h"
+#include "command/CommandCenter.h"
 #include "dsp/LoudnessMeter.h"
 #include "dsp/SpectrumAnalyzer.h"
 #include "dsp/EQEngine.h"
@@ -143,6 +144,8 @@ public:
 
     // Access for the editor
     juce::AudioProcessorValueTreeState apvts;
+    /** every change that does not come from a hand on a control goes through here: checked, previewable, undoable */
+    mu::cmd::CommandCenter commands { apvts };
     SessionBus& getBus() { return *bus; }
     Updater& getUpdater() { return *updater; }
     LocalAI& getAI() { return *ai; }

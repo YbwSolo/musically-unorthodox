@@ -78,6 +78,19 @@ export interface SlowState {
   instances: number
 }
 
+/** One thing asked of the plugin: a command from the catalogue with its settings by name, e.g.
+    { do: 'comp.set', threshold: -24, ratio: 4 }. The plugin checks every name and every value. */
+export type CommandRequest = { do: string } & Record<string, string | number | boolean>
+export interface CommandAnswer {
+  action: string; ref?: number
+  ok?: boolean; token?: number; error?: string
+  /** what the plan would change, in words, and item by item */
+  summary?: string[]; changes?: { id: string; label: string; from: string; to: string }[]
+  commands?: { do: string; title: string; about: string; args: Record<string, { type: string; min?: number; max?: number; unit?: string; choices?: string[]; about?: string; now?: string; required?: boolean }> }[]
+  did?: string
+  canUndo: boolean; canRedo: boolean; previewing: number
+}
+
 export type Call =
   | { op: 'hello'; proto: number }
   | { op: 'subscribe'; ids: string[] }
@@ -89,6 +102,7 @@ export type Call =
   | { op: 'stats'; data: Record<string, unknown> }
   | { op: 'size'; value: number }
   | { op: 'update'; action: 'check' | 'install' }
+  | { op: 'command'; action: 'list' | 'plan' | 'preview' | 'apply' | 'discard' | 'undo' | 'redo' | 'status'; ref?: number; token?: number; on?: boolean; commands?: CommandRequest[] }
   | { op: 'interface'; value: 'classic' }
 
 export interface EngineEvents {
@@ -99,6 +113,7 @@ export interface EngineEvents {
   'mu:spec': Spec
   'mu:state': SlowState
   'mu:error': { op: string; why: string }
+  'mu:command': CommandAnswer
   'mu:pause': { on: boolean }
   'mu:opened': { ms: number }
   'mu:bye': Record<string, never>

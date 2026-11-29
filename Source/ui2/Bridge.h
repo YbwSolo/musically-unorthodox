@@ -29,6 +29,7 @@ namespace ev
     inline const juce::Identifier spec   { "mu:spec" };     // the spectrum before and after the chain
     inline const juce::Identifier state  { "mu:state" };    // slow things: role, preset, assistant stages, tutor, lessons
     inline const juce::Identifier error  { "mu:error" };    // a call that was refused, and why
+    inline const juce::Identifier command { "mu:command" }; // the answer to a "command" call: a plan, a result, what can be undone
     inline const juce::Identifier bye    { "mu:bye" };      // the window is closing: the page must send nothing more
 }
 // the one event the page sends

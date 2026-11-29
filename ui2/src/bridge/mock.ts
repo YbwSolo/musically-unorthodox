@@ -50,6 +50,55 @@ export function createMockBackend(mode: string): Backend {
     return { on: values.get('eqEnabled')! > 0.5, fs: 48000, bands: bs, curve: Array.from({ length: N }, (_, i) => bs.reduce((s, b) => s + (b.on ? peakDb(b, hzAt(i), 48000) : 0), 0)) }
   }
 
+  // A small stand-in for the plugin's command system, with the same rules: only listed commands and settings,
+  // values inside the setting's range, nothing changed until a plan is kept. Enough to work on the page.
+  const CMDS: Record<string, { title: string; args: Record<string, string> }> = {
+    'comp.set': { title: 'Compressor', args: { on: 'compEnabled', threshold: 'compThreshold', ratio: 'compRatio' } },
+    'sat.set': { title: 'Saturation', args: { on: 'satOn', drive: 'satDrive' } },
+    'output.set': { title: 'Output', args: { gain: 'outputGain' } },
+  }
+  type Step = { id: string; from: number; to: number }
+  const plans = new Map<number, { steps: Step[]; summary: string[] }>()
+  const undone: { steps: Step[]; summary: string[] }[] = [], kept: { steps: Step[]; summary: string[] }[] = []
+  let nextToken = 1, hearing = 0
+  const put = (steps: Step[], forward: boolean) => { const v: Record<string, ParamValue> = {}; for (const s of steps) { values.set(s.id, forward ? s.to : s.from); v[s.id] = valueOf(s.id) } send('mu:params', { values: v }) }
+  const commandAnswer = (c: Extract<Call, { op: 'command' }>): EngineEvents['mu:command'] => {
+    const a: EngineEvents['mu:command'] = { action: c.action, ref: c.ref, canUndo: false, canRedo: false, previewing: 0 }
+    if (c.action === 'list') {
+      a.commands = Object.entries(CMDS).map(([name, d]) => ({ do: name, title: d.title, about: '', args: Object.fromEntries(Object.entries(d.args).map(([arg, id]) => { const m = meta.get(id)!; return [arg, m.kind === 'bool' ? { type: 'bool', now: valueOf(id)[2] } : { type: 'number', min: m.min, max: m.max, unit: m.unit, now: valueOf(id)[2] }] })) }))
+    } else if (c.action === 'plan') {
+      const steps: Step[] = []; let error = ''
+      for (const req of c.commands ?? []) {
+        const d = CMDS[req.do]
+        if (!d) { error = `There is no command called "${req.do}".`; break }
+        for (const [arg, given] of Object.entries(req)) {
+          if (arg === 'do') continue
+          const id = d.args[arg]
+          if (!id) { error = `${d.title} has no setting called "${arg}".`; break }
+          const m = meta.get(id)!
+          const to = m.kind === 'bool' ? (given === true || given === 1 || given === 'on' ? 1 : 0) : Number(given)
+          if (m.kind !== 'bool' && !(to >= m.min && to <= m.max)) { error = `${d.title}: ${arg} must be between ${m.min} and ${m.max}${m.unit ? ' ' + m.unit : ''}.`; break }
+          if (to !== values.get(id)) steps.push({ id, from: values.get(id)!, to })
+        }
+        if (error) break
+      }
+      a.ok = !error; a.error = error || undefined
+      if (!error) {
+        const summary = steps.map((s) => { const before = valueOf(s.id)[2]; values.set(s.id, s.to); const after = valueOf(s.id)[2]; values.set(s.id, s.from); return `${meta.get(s.id)!.name}: ${before} to ${after}` })
+        a.token = nextToken++; a.summary = summary; plans.set(a.token, { steps, summary })
+      }
+    } else if (c.action === 'preview' || c.action === 'apply' || c.action === 'discard') {
+      const p = plans.get(c.token ?? 0)
+      a.ok = !!p
+      if (p && c.action === 'preview') { put(p.steps, !!c.on); hearing = c.on ? c.token! : 0 }
+      if (p && c.action === 'apply') { put(p.steps, true); hearing = 0; kept.push(p); undone.length = 0; plans.delete(c.token!) }
+      if (p && c.action === 'discard') { if (hearing === c.token) put(p.steps, false); hearing = 0; plans.delete(c.token!) }
+    } else if (c.action === 'undo') { const p = kept.pop(); if (p) { put(p.steps, false); undone.push(p); a.did = p.summary.join('; ') } }
+    else if (c.action === 'redo') { const p = undone.pop(); if (p) { put(p.steps, true); kept.push(p); a.did = p.summary.join('; ') } }
+    a.canUndo = kept.length > 0; a.canRedo = undone.length > 0; a.previewing = hearing
+    return a
+  }
+
   const hello: Hello = { proto: 1, version: 'mock', build: 0, preview: true, platform: 'browser', eqBands: 8, curvePoints: N, curveHz: [20, 20000], size: 1, options: { fps: 60, quality: 1, bot: 1, gfx: 2 } }
   const state: SlowState = { role: 'vocal', roleName: 'Lead vocal', master: false, bypass: false, preset: 'Rap vocal - punchy', sound: '', finish: 0, mastering: 0, listening: false, tutorReady: true, tutorBusy: false, tutorAnswers: 0, lessonsDone: 12, update: { phase: mode === 'update' ? 3 : 0, build: 9, version: '2.0.9', message: '', notes: 'What is new in this build\n\nA simulated update.', percent: 0 }, track: 'Lead vocal 1', instances: 6 }
 
@@ -109,6 +158,7 @@ export function createMockBackend(mode: string): Backend {
       }
       case 'option': hello.options = { ...hello.options, [c.key]: c.value }; break
       case 'stats': (window as unknown as { __muStats?: unknown }).__muStats = c.data; break
+      case 'command': send('mu:command', commandAnswer(c)); break
       case 'update': if (c.action === 'install') { state.update = { ...state.update, phase: 6, message: 'Version 2.0.9 is installed. Quit and reopen your music software to start using it.' }; send('mu:state', state) } break
       case 'interface': send('mu:error', { op: 'interface', why: 'the classic interface only exists inside the plugin' }); break
       default: break

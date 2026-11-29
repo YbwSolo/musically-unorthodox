@@ -126,6 +126,26 @@ try {
   await page.waitForSelector('.diag[data-webgl="ok"]', { timeout: 20000 }).catch(() => {})
   check('the 3D view comes back', (await diag(page)).webgl === 'ok')
 
+  // ---- asking MU-01: a typed request becomes a plan in words, nothing changes until it is kept, and it can be undone
+  {
+    const ratioText = () => page.$$eval('.control', (els) => els.find((e) => e.querySelector('.legend')?.textContent === 'Ratio')?.querySelector('.lcd')?.textContent ?? '')
+    const before = await ratioText()
+    await page.type('.ask-input', 'compressor ratio 6'); await page.keyboard.press('Enter')
+    await page.waitForSelector('.ask-plan li', { timeout: 5000 }).catch(() => {})
+    const planned = await page.$$eval('.ask-plan li', (e) => e.map((x) => x.textContent))
+    const untouched = (await ratioText()) === before
+    await page.$$eval('.ask-keys button', (b) => b.find((x) => x.textContent === 'Keep')?.click()); await sleep(400)
+    const kept = await ratioText()
+    await page.$$eval('.ask-line button', (b) => b.find((x) => x.textContent === 'Undo')?.click()); await sleep(400)
+    const undone = await ratioText()
+    check('a typed request becomes a plan, changes nothing until kept, and can be undone', planned.length === 1 && untouched && kept.startsWith('6') && undone === before, `${planned[0] ?? 'no plan'}; kept ${kept}; undone ${undone}`)
+    await page.type('.ask-input', 'compressor ratio 900'); await page.keyboard.press('Enter'); await sleep(500)
+    const refused = await page.$eval('.ask-reply', (e) => e.textContent).catch(() => '')
+    check('a value outside the range is refused with the reason', refused.includes('between') && (await ratioText()) === before, refused)
+    await page.click('.ask-input', { clickCount: 3 }); await page.type('.ask-input', 'make it a hit'); await page.keyboard.press('Enter'); await sleep(500)
+    check('what is not understood is said, not guessed', (await page.$eval('.ask-reply', (e) => e.textContent).catch(() => '')).includes('I did not catch'))
+  }
+
   // ---- the robot can be switched off: no 3D context is left behind
   await page.click('.segment[aria-label="Robot"] button:nth-child(2)'); await sleep(300)
   check('switching the robot off removes the 3D view', !(await page.$('.bay-canvas')) && (await diag(page)).webgl === 'off')
