@@ -1,3 +1,4 @@
+#include "../ui/HelpText.h"
 #include "Bridge.h"
 #include "../PluginProcessor.h"
 
@@ -78,6 +79,13 @@ juce::var Bridge::describe (juce::RangedAudioParameter& p) const
     o->setProperty ("max", range.end);
     o->setProperty ("def", p.convertFrom0to1 (p.getDefaultValue()));
     o->setProperty ("defN", p.getDefaultValue());
+    {
+        // the same plain-language explanation the classic interface shows in its info bar
+        auto key = p.getParameterID();
+        if (key.startsWith ("eqB") && key.length() > 4 && juce::CharacterFunctions::isDigit (key[3])) key = "eq." + key.substring (4).toLowerCase();
+        const auto help = helpFor (key);
+        if (help.body.isNotEmpty()) o->setProperty ("help", help.body);
+    }
     if (auto* choice = dynamic_cast<juce::AudioParameterChoice*> (&p))
     {
         o->setProperty ("kind", "choice");
@@ -275,6 +283,16 @@ bool Bridge::handle (const juce::var& message)
         o->setProperty ("name", name); o->setProperty ("text", text);
         if (message.hasProperty ("ref")) o->setProperty ("ref", message["ref"]);
         if (emit) emit (ev::note, juce::var (o));
+        return true;
+    }
+
+    if (op == "ab")
+    {
+        // Two full sets of settings to flip between. Going to the other side is one step of undo.
+        const auto before = proc.commands.capture();
+        proc.switchAB();
+        proc.commands.record (before, proc.getABSlot() == 0 ? "Switched to A" : "Switched to B");
+        sinceState = 1.0e9;
         return true;
     }
 
@@ -839,6 +857,7 @@ juce::var Bridge::buildState() const
                              { "offer", ai.offerName }, { "offerMb", (int) (ai.offerBytes / 1000000) }, { "builtIn", ai.builtIn } }) },
         { "edited", proc.presetEdited ("chain") },
         { "canUndo", proc.commands.canUndo() }, { "canRedo", proc.commands.canRedo() },
+        { "ab", proc.getABSlot() },
         { "track", proc.getDisplayName() },
         { "instances", proc.getBus().getNumInstances() } });
 }

@@ -431,6 +431,24 @@ static int bridgeChecks()
                    "Mastering assistant: refused on a track with the reason, starts once the plugin is the master, will not decide before it has heard enough, and stops when told", tooSoon.substring (0, 90));
         }
 
+        // ---- build 17: A/B, and help text with every parameter
+        {
+            const float thr = proc->getParam (ids::compThreshold);
+            const bool a1 = bridge.handle (call ({ { "op", "ab" } })) && proc->getABSlot() == 1;
+            proc->setParam (ids::compThreshold, thr - 7.0f);
+            bridge.handle (call ({ { "op", "ab" } }));
+            const bool backOnA = proc->getABSlot() == 0 && std::abs (proc->getParam (ids::compThreshold) - thr) < 0.01f;
+            bridge.handle (call ({ { "op", "ab" } }));
+            const bool bKept = proc->getABSlot() == 1 && std::abs (proc->getParam (ids::compThreshold) - (thr - 7.0f)) < 0.01f;
+            bridge.handle (call ({ { "op", "ab" } }));
+            events.clear();
+            bridge.handle (call ({ { "op", "subscribe" }, { "ids", juce::Array<juce::var> { "compThreshold", "eqB2Freq" } } }));
+            const auto metas = last (mu2::ev::params)["meta"];
+            const bool helped = metas["compThreshold"]["help"].toString().length() > 20 && metas["eqB2Freq"]["help"].toString().length() > 20;
+            check (a1 && backOnA && bKept && helped, "A/B keeps two full sets of settings and flips between them; every parameter is described with its plain-language help",
+                   metas["compThreshold"]["help"].toString().substring (0, 80));
+        }
+
         // ---- several windows: one leads
         {
             std::vector<std::pair<juce::Identifier, juce::var>> other;

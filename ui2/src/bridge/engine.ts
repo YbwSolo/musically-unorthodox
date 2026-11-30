@@ -202,6 +202,8 @@ class Engine {
   note: { name: string; text: string; at: number } | null = null
   action(name: Extract<Call, { op: 'action' }>['name']) { this.touched = { id: 'command', at: performance.now() }; this.send({ op: 'action', name }) }
 
+  switchAB() { this.send({ op: 'ab' }) }
+
   // ---- the mastering assistant
   mastering: Mastering | null = null
   masteringCall(action: Extract<Call, { op: 'mastering' }>['action'], mode?: number) { this.send({ op: 'mastering', action, ...(mode !== undefined ? { mode } : {}) }) }

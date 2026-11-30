@@ -4,6 +4,7 @@ import { Control } from '../hw/Control'
 import { Module } from '../hw/Module'
 import { ToolScope } from '../hw/Scope'
 import { MasteringPanel } from './MasteringPanel'
+import { FxOrder } from './FxOrder'
 import { CLASSIC_ONLY, type Group, type Tool } from './spec'
 
 // Sixteen parameters shown as a row of bars (a drawn curve, a step pattern). Dragging across them sets each
@@ -99,6 +100,7 @@ export function ModulesPage({ page, tools }: { page: string; tools: Tool[] }) {
           <Groups groups={t.groups} size={count(t) <= 3 ? 'lg' : t.groups.length > 3 || count(t) > 14 ? 'sm' : 'md'} />
         </div>
       </Module>
+      {page === 'fx' && <FxOrder />}
       {foot}
     </div>
   )

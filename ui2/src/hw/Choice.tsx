@@ -12,7 +12,7 @@ export function Choice({ id, label, keys }: { id: string; label?: string; keys?:
   const title = label ?? meta?.name ?? ''
   if (asKeys)
     return (
-      <div className="choice" role="group" aria-label={meta?.name ?? title}>
+      <div className="choice" role="group" aria-label={meta?.name ?? title} data-help={meta?.help ? `${meta.name}\n${meta.help}` : undefined}>
         {title && <span className="legend">{title}</span>}
         <div className="segment-keys choice-keys">
           {names.map((n, i) => <button key={n} aria-pressed={i === at} onClick={() => engine.tap(id, i)}>{n}</button>)}
@@ -21,7 +21,7 @@ export function Choice({ id, label, keys }: { id: string; label?: string; keys?:
     )
   const step = (by: number) => { if (names.length) engine.tap(id, (at + by + names.length) % names.length) }
   return (
-    <div className="choice choice-step" role="group" aria-label={meta?.name ?? title}>
+    <div className="choice choice-step" role="group" aria-label={meta?.name ?? title} data-help={meta?.help ? `${meta.name}\n${meta.help}` : undefined}>
       {title && <span className="legend">{title}</span>}
       <div className="stepper">
         <button aria-label="Previous" onClick={() => step(-1)}>‹</button>

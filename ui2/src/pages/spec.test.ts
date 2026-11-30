@@ -3,6 +3,7 @@ import source from '../../../Source/state/ParameterIDs.h?raw'
 import { LESSONS, RINGS } from '../learn/lessons'
 import type { BoothPicture, BoothSettings } from '../bridge/protocol'
 import { gainDb } from './curve'
+import { FX_ORDERS, decodeOrder, encodeOrder } from './fxOrder'
 import { noteSeconds, scopeIds } from '../hw/scopeSpec'
 import { FX, MASTER, TONE, TUNE, type Tool } from './spec'
 
@@ -109,5 +110,16 @@ describe('build 13: courses and displays', () => {
     expect(noteSeconds('1/8 dotted', 120)).toBeCloseTo(0.375)
     expect(noteSeconds('1/4 triplet', 90)).toBeCloseTo(0.4444, 3)
     expect(noteSeconds('1 bar', 100)).toBeCloseTo(2.4)
+  })
+})
+
+describe('the order of the FX tools', () => {
+  it('packs and unpacks every one of the 720 orders the way the engine does', () => {
+    expect(decodeOrder(0)).toEqual([0, 1, 2, 3, 4, 5])
+    expect(decodeOrder(FX_ORDERS - 1)).toEqual([5, 4, 3, 2, 1, 0])
+    expect(decodeOrder(1)).toEqual([0, 1, 2, 3, 5, 4])                 // the last two swapped: reverb before delay
+    expect(decodeOrder(137)).toEqual([1, 0, 4, 5, 3, 2])               // the same values the engine's own test checks
+    expect(decodeOrder(500)).toEqual([4, 0, 5, 2, 1, 3])
+    for (let n = 0; n < FX_ORDERS; n++) { const o = decodeOrder(n); expect(new Set(o).size).toBe(6); expect(encodeOrder(o)).toBe(n) }
   })
 })

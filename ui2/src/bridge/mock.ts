@@ -27,13 +27,14 @@ export function createMockBackend(mode: string): Backend {
 
   const meta = new Map<string, ParamMeta>()
   const values = new Map<string, number>()            // real units
-  const float = (id: string, name: string, min: number, max: number, def: number, unit = '') => { meta.set(id, { name, unit, min, max, def, defN: (def - min) / (max - min), kind: 'float' }); values.set(id, def) }
+  const float = (id: string, name: string, min: number, max: number, def: number, unit = '') => { meta.set(id, { name, unit, min, max, def, defN: (def - min) / (max - min), kind: 'float', help: 'In the plugin, the engine explains this control here in plain words. This is the browser preview, where the engine is simulated.' }); values.set(id, def) }
   const bool = (id: string, name: string, def: number) => { meta.set(id, { name, unit: '', min: 0, max: 1, def, defN: def, kind: 'bool' }); values.set(id, def) }
   // ?session=1 puts four tracks in the pretend session and one dynamic band in the EQ, for looking at those designs
   const showcase = new URLSearchParams(window.location.search).has('session')
   const allTracks = [{ slot: 0, name: 'Lead vocal 1', role: 'Lead vocal', master: false, lufs: -17, trim: 0, playing: true, me: true }, { slot: 1, name: 'Beat 96BPM', role: 'Beat (2-track)', master: false, lufs: -13, trim: 0, playing: true, me: false },
                       { slot: 2, name: 'Kick', role: 'Kick', master: false, lufs: -19, trim: 0, playing: true, me: false }, { slot: 3, name: '808', role: 'Bass / 808', master: false, lufs: -15, trim: 0, playing: true, me: false }]
   const mockTracks = showcase ? allTracks : allTracks.slice(0, 1)
+  let mockAb = 0
   const mockMaster = { master: showcase, stage: 0, reference: false, referenceName: '', seconds: 0, need: 20, check: 30, canUndo: false, measured: false, compare: 0,
                        detected: [] as string[], processing: [] as string[], left: [] as string[], notes: [] as string[], report: [] as string[] }
   const defaults = [[80, 0], [200, -2.5], [450, 0], [900, 1.5], [2500, 0], [4200, 3], [8000, 0], [12000, 2]]
@@ -279,6 +280,7 @@ export function createMockBackend(mode: string): Backend {
         send('mu:note', { name: c.name, text: c.name === 'comp.auto' ? 'Set for lead vocal: Vocal, 3.0:1, threshold -24.0 dB.' : 'Done.' })
         break
       }
+      case 'ab': mockAb = 1 - mockAb; state.ab = mockAb; sync(); break
       case 'mastering': {
         if (c.action === 'beMaster') mockMaster.master = true
         else if (c.action === 'start') { mockMaster.stage = 1; mockMaster.seconds = 21 }

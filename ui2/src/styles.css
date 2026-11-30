@@ -453,3 +453,20 @@ button { font: inherit; color: inherit; }
 .report-part ul { margin: 0.25rem 0 0; padding: 0 0 0 1.1rem; font-size: 0.98rem; line-height: 1.35; color: #d9d9cf; }
 .report-part li { margin-bottom: 0.2rem; }
 .stage-controls[hidden] { display: none; }
+
+/* ------------------------------------------------------------------ build 17: help on every control, A/B */
+.bay { position: relative; }
+.help-card { position: absolute; left: 0.6rem; right: 0.6rem; bottom: 7.4rem; z-index: 5; pointer-events: none; padding: 0.7rem 0.9rem; border-radius: 0.5rem;
+  background: rgba(8,9,4,0.96); box-shadow: 0 0 0 0.1rem rgba(251,242,13,0.55), 0 0.5rem 1.4rem rgba(0,0,0,0.8); }
+.help-card strong { display: block; font-family: 'Anton', sans-serif; font-weight: 400; letter-spacing: 0.06em; text-transform: uppercase; font-size: 1.05rem; color: var(--yellow); margin-bottom: 0.25rem; }
+.help-card p { margin: 0; font-size: 1rem; line-height: 1.35; color: #e8e8e0; }
+.ab-key { display: flex; gap: 0.15rem; padding-left: 0.6rem; padding-right: 0.6rem; }
+.ab-key b { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 0.25rem; font-weight: 700; color: #77776f; }
+.ab-key b[data-on] { background: linear-gradient(180deg, #fffb6b, var(--yellow) 50%, #cfc700); color: #0a0a0a; }
+.page-rail .fx-order { grid-column: 1 / -1; display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.fx-step { display: inline-flex; align-items: center; gap: 0.2rem; padding: 0.2rem 0.3rem; border-radius: 0.4rem; background: linear-gradient(180deg, #2a2a2e, #151517); box-shadow: inset 0 0.1rem 0 rgba(255,255,255,0.08), 0 0.1rem 0.25rem rgba(0,0,0,0.6); }
+.fx-step b { font-weight: 600; font-size: 0.98rem; color: #e8e8e0; padding: 0 0.3rem; }
+.fx-step button { width: 1.5rem; height: 1.5rem; border: 0; border-radius: 0.25rem; background: #0c0c0c; color: var(--yellow); font-weight: 700; cursor: pointer; }
+.fx-step button:disabled { color: #3a3a3a; cursor: default; }
+.fx-step:not(:last-child)::after { content: ''; }
+.page-rail { grid-template-rows: minmax(0, 1fr) auto auto; }

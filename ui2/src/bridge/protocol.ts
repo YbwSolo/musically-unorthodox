@@ -15,6 +15,8 @@ export interface ParamMeta {
   defN: number
   kind: 'float' | 'choice' | 'bool'
   choices?: string[]
+  /** what the control does, in plain words (the same text as the classic interface's info bar) */
+  help?: string
 }
 
 /** gfx: 3 high, 2 standard, 1 low, 0 performance (almost still). bot: the robot on or off. */
@@ -96,6 +98,8 @@ export interface SlowState {
   edited?: boolean
   canUndo?: boolean
   canRedo?: boolean
+  /** which of the two sets of settings is in use: 0 is A, 1 is B */
+  ab?: number
 }
 
 export type PageId = 'overview' | 'eq' | 'dynamics' | 'tone' | 'tune' | 'fx' | 'master' | 'presets' | 'learn' | 'setup'
@@ -161,6 +165,7 @@ export type Call =
   | { op: 'command'; action: 'list' | 'plan' | 'preview' | 'apply' | 'discard' | 'undo' | 'redo' | 'status'; ref?: number; token?: number; on?: boolean; commands?: CommandRequest[] }
   | { op: 'view'; page: PageId }
   | { op: 'action'; name: 'comp.auto' | 'key.find' | 'reverb.fit' | 'tone.fit' | 'eq.reset'; ref?: number }
+  | { op: 'ab' }
   | { op: 'mastering'; action: 'status' | 'start' | 'finish' | 'cancel' | 'restyle' | 'undo' | 'beMaster' | 'refStart' | 'refFinish' | 'refClear' | 'compare'; mode?: number }
   | { op: 'session'; action: 'list' | 'balance' | 'back' | 'trim'; slot?: number; db?: number }
   | { op: 'presets'; action: 'list' | 'apply' | 'save' | 'delete' | 'rename'; ref?: number; kind?: 'chain' | 'sound' | 'tool' | 'mine'; index?: number; scope?: string; name?: string; to?: string; replace?: boolean }

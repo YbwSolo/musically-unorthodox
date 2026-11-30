@@ -1,3 +1,4 @@
+import { HelpCard } from './hw/Help'
 import { useEffect, useRef, useState } from 'react'
 import { engine, useGovernor, useHello, useOptions, usePage, usePaused, useSlowState } from './bridge/engine'
 import type { PageId } from './bridge/protocol'
@@ -74,6 +75,7 @@ export function App() {
           <span className="status-tempo" ref={tempo} />
         </div>
         <div className="top-controls">
+          <button className="plate-button ab-key" data-help={'A/B compare\nTwo full sets of settings. Press to flip between them and hear which is better. The first press copies what you have to the other side, so change something and flip back to compare. Trust the one that sounds better, not the one that looks better.'} onClick={() => engine.switchAB()} aria-label={`Settings ${state?.ab === 1 ? 'B' : 'A'} in use: switch to ${state?.ab === 1 ? 'A' : 'B'}`}><b data-on={state?.ab !== 1 || undefined}>A</b><b data-on={state?.ab === 1 || undefined}>B</b></button>
           <button className="plate-button" disabled={!state?.canUndo} onClick={() => void engine.undo()}>Undo</button>
           <button className="plate-button" disabled={!state?.canRedo} onClick={() => void engine.redo()}>Redo</button>
           <button className="power power-main" aria-pressed={!bypassed} aria-label={bypassed ? 'Bypassed: switch the processing on' : 'Processing on: bypass it'} onClick={() => engine.tap('bypass', bypassed ? 0 : 1)}>
@@ -102,6 +104,7 @@ export function App() {
             )}
             <i className="post post-tl" /><i className="post post-tr" /><i className="post post-bl" /><i className="post post-br" />
           </div>
+          <HelpCard />
           <div className="lcd bay-line" role="status">{diag.line}</div>
           <Talk open={talkOpen} onOpen={setTalkOpen} />
         </section>

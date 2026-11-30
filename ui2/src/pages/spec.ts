@@ -61,6 +61,6 @@ export const MASTER: Tool[] = [
 export const CLASSIC_ONLY: Record<string, string> = {
   tone: '',
   tune: 'Still in the classic interface: the note graph (moving single notes by hand) and the custom scale.',
-  fx: 'Still in the classic interface: Harmony’s chord grid and changing the order the tools run in.',
+  fx: 'Still in the classic interface: Harmony’s chord grid.',
   master: 'Still in the classic interface: loading a reference song from a file, and the mix balance targets (the balance itself is on Overview).',
 }

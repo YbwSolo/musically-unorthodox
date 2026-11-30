@@ -12,10 +12,12 @@ const RING = (() => {
 // The knob itself: turned metal, a lit pointer, a legend and a small window with the value. It knows nothing
 // about what it controls. `n` is its position from 0 to 1; the owner is told when it is pressed, moved (with the
 // new position) and let go.
-export function Dial({ n, text, label, name, size = 'lg', from = 0, onStart, onMove, onEnd, onReset }: {
+export function Dial({ n, text, label, name, size = 'lg', from = 0, help, onStart, onMove, onEnd, onReset }: {
   n: number; text: string; label: string; name?: string; size?: KnobSize
   /** where the lit ring starts: 0 for a control that grows from nothing, 0.5 for one that rests in the middle */
   from?: number
+  /** what the control does, for the help that appears when the pointer rests on it */
+  help?: string
   onStart: () => void; onMove: (n: number) => void; onEnd: () => void; onReset?: () => void
 }) {
   const el = useRef<HTMLDivElement>(null)
@@ -42,7 +44,7 @@ export function Dial({ n, text, label, name, size = 'lg', from = 0, onStart, onM
 
   const nudge = (by: number) => { onStart(); onMove(Math.min(1, Math.max(0, n + by))); onEnd() }
   return (
-    <div className={`control control-${size}`}>
+    <div className={`control control-${size}`} data-help={help ? `${name ?? label}\n${help}` : undefined}>
       <div
         ref={el}
         className="knob"
@@ -92,7 +94,7 @@ export function Knob({ id, label, size = 'lg' }: { id: string; label?: string; s
   return (
     <Dial
       n={value?.[1] ?? 0} text={value?.[2] ?? '--'} label={label ?? meta?.name ?? ''} name={meta?.name} size={size}
-      from={meta && meta.defN > 0.4 && meta.defN < 0.6 && meta.min < 0 ? 0.5 : 0}
+      from={meta && meta.defN > 0.4 && meta.defN < 0.6 && meta.min < 0 ? 0.5 : 0} help={meta?.help}
       onStart={() => engine.begin(id)} onMove={(n) => engine.setNorm(id, n)} onEnd={() => engine.end(id)}
       onReset={() => { if (meta) { engine.begin(id); engine.setNorm(id, meta.defN); engine.end(id) } }}
     />
