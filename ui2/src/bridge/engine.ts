@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { connect, type Backend } from './backend'
-import { PROTOCOL, SILENT_FRAME, type BoothSettings, type Call, type CommandAnswer, type CommandRequest, type Dyn, type EqState, type Frame, type Hello, type Options, type PageId, type ParamMeta, type Session, type ParamValue, type Practice, type PresetList, type PresetsAnswer, type SlowState, type Spec, type Talk } from './protocol'
+import { PROTOCOL, SILENT_FRAME, type BoothSettings, type Call, type CommandAnswer, type CommandRequest, type Dyn, type EqState, type Frame, type Hello, type Options, type Mastering, type PageId, type ParamMeta, type Session, type ParamValue, type Practice, type PresetList, type PresetsAnswer, type SlowState, type Spec, type Talk } from './protocol'
 
 // What the page knows about the engine, kept in one place.
 //
@@ -79,6 +79,7 @@ class Engine {
       this.dyn = d; this.dynAt = performance.now()
     })
     b.on('mu:session', (s) => { this.session = s; this.notify('session') })
+    b.on('mu:mastering', (m) => { this.mastering = m; this.notify('mastering') })
     b.on('mu:presets', (a) => {
       this.presets = a.list; this.notify('presets')
       if (a.ref !== undefined) { const done = this.waitingPresets.get(a.ref); this.waitingPresets.delete(a.ref); done?.(a) }
@@ -201,6 +202,10 @@ class Engine {
   note: { name: string; text: string; at: number } | null = null
   action(name: Extract<Call, { op: 'action' }>['name']) { this.touched = { id: 'command', at: performance.now() }; this.send({ op: 'action', name }) }
 
+  // ---- the mastering assistant
+  mastering: Mastering | null = null
+  masteringCall(action: Extract<Call, { op: 'mastering' }>['action'], mode?: number) { this.send({ op: 'mastering', action, ...(mode !== undefined ? { mode } : {}) }) }
+
   // ---- the session: every track with the plugin on it
   session: Session | null = null
   sessionCall(action: 'list' | 'balance' | 'back' | 'trim', slot?: number, db?: number) { this.send({ op: 'session', action, ...(slot !== undefined ? { slot, db } : {}) }) }
@@ -256,6 +261,7 @@ export const usePaused = () => useKey('paused', () => engine.paused)
 export const usePage = () => useKey('page', () => engine.page)
 export const usePresets = () => useKey('presets', () => engine.presets)
 export const useSession = () => useKey('session', () => engine.session)
+export const useMastering = () => useKey('mastering', () => engine.mastering)
 export const useTalk = () => useKey('talk', () => engine.talk)
 export const useNote = () => useKey('note', () => engine.note)
 export const usePractice = () => useKey('practice', () => engine.practice)

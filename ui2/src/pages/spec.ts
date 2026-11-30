@@ -4,7 +4,9 @@ import type { Scope } from '../hw/scopeSpec'
 // here is one of the plugin's real parameters; a control is drawn from the parameter's own description, so a
 // name, range or choice can never differ from the engine's.
 export interface Group { label?: string; ids: string[]; bars?: boolean }
-export interface Tool { id: string; title: string; about: string; power?: string; groups: Group[]; scope?: Scope; action?: { name: 'key.find' | 'reverb.fit' | 'tone.fit' | 'comp.auto' | 'eq.reset'; label: string } }
+export interface Tool { id: string; title: string; about: string; power?: string; groups: Group[]; scope?: Scope;
+  /** a tool whose stage is a page of its own instead of a list of controls */
+  panel?: 'mastering'; action?: { name: 'key.find' | 'reverb.fit' | 'tone.fit' | 'comp.auto' | 'eq.reset'; label: string } }
 
 const range = (n: number, f: (i: number) => string) => Array.from({ length: n }, (_, i) => f(i))
 
@@ -45,6 +47,7 @@ export const FX: Tool[] = [
 ]
 
 export const MASTER: Tool[] = [
+  { id: 'assistant', title: 'Mastering assistant', about: 'Listens to the whole mix, masters it, then measures its own result and tells you what it did.', panel: 'mastering', groups: [] },
   { id: 'track', title: 'This track', about: 'What the track is, and whether the balance engine may move it.', groups: [{ ids: ['role', 'autoBalance'] }] },
   { id: 'targets', scope: { kind: 'level', target: 'targetLufs' }, title: 'Loudness and limiter', about: 'On the stereo output: the loudness aimed for and the ceiling.', groups: [{ ids: ['masterMode', 'targetLufs', 'targetTruePeak', 'maxGain', 'masterAutoTrim', 'peakGuard'] }] },
   { id: 'style', title: 'Mastering style', about: 'How the mastering assistant leans its decisions.', groups: [{ ids: ['mstStyle', 'mstIntensity'] }] },
@@ -59,5 +62,5 @@ export const CLASSIC_ONLY: Record<string, string> = {
   tone: '',
   tune: 'Still in the classic interface: the note graph (moving single notes by hand) and the custom scale.',
   fx: 'Still in the classic interface: Harmony’s chord grid and changing the order the tools run in.',
-  master: 'Still in the classic interface: the mastering assistant (Analyse and master), the reference song, the mix balance and its targets.',
+  master: 'Still in the classic interface: loading a reference song from a file, and the mix balance targets (the balance itself is on Overview).',
 }

@@ -401,6 +401,36 @@ static int bridgeChecks()
         bridge.handle (call ({ { "op", "size" }, { "value", 7 } }));
         check (asked == 2 && ! bridge.handle (call ({ { "op", "size" }, { "value", "huge" } })), "A size request is held to the three sizes, and nonsense is refused");
 
+        // ---- build 15 and 16: the session and the mastering assistant
+        {
+            events.clear();
+            const bool listed = bridge.handle (call ({ { "op", "session" }, { "action", "list" } }));
+            const auto ses = last (mu2::ev::session);
+            const bool hasMe = ses["tracks"].isArray() && ses["tracks"].size() >= 1 && (bool) ses["tracks"][0]["me"] && ses["tracks"][0]["name"].toString().isNotEmpty();
+            events.clear();
+            bridge.handle (call ({ { "op", "session" }, { "action", "balance" } }));
+            const auto alone = last (mu2::ev::note)["text"].toString();
+            check (listed && hasMe && alone.contains ("at least two") && ! bridge.handle (call ({ { "op", "session" }, { "action", "explode" } })),
+                   "Session: the page is told every track with the plugin on it; balancing with one track says what it needs; an unknown request is refused", alone.substring (0, 90));
+
+            events.clear();
+            bridge.handle (call ({ { "op", "mastering" }, { "action", "start" } }));
+            const auto notMaster = last (mu2::ev::note)["text"].toString();
+            const bool refusedOnTrack = ! (bool) last (mu2::ev::mastering)["master"] && (int) last (mu2::ev::mastering)["stage"] == 0 && notMaster.containsIgnoreCase ("Stereo Out");
+            const float roleWas = proc->getParam (ids::role);
+            bridge.handle (call ({ { "op", "mastering" }, { "action", "beMaster" } }));
+            const bool isMaster = (bool) last (mu2::ev::mastering)["master"] && proc->isMasterInstance();
+            bridge.handle (call ({ { "op", "mastering" }, { "action", "start" } }));
+            const bool listening = (int) last (mu2::ev::mastering)["stage"] == 1 && (double) last (mu2::ev::mastering)["need"] == (double) MUProcessor::kMasterMinSeconds;
+            bridge.handle (call ({ { "op", "mastering" }, { "action", "finish" } }));
+            const auto tooSoon = last (mu2::ev::note)["text"].toString();
+            bridge.handle (call ({ { "op", "mastering" }, { "action", "cancel" } }));
+            const bool stopped = (int) last (mu2::ev::mastering)["stage"] == 0;
+            proc->setParam (ids::role, roleWas);
+            check (refusedOnTrack && isMaster && listening && tooSoon.isNotEmpty() && stopped && ! bridge.handle (call ({ { "op", "mastering" }, { "action", "explode" } })),
+                   "Mastering assistant: refused on a track with the reason, starts once the plugin is the master, will not decide before it has heard enough, and stops when told", tooSoon.substring (0, 90));
+        }
+
         // ---- several windows: one leads
         {
             std::vector<std::pair<juce::Identifier, juce::var>> other;

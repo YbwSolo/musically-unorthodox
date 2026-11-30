@@ -278,6 +278,28 @@ bool Bridge::handle (const juce::var& message)
         return true;
     }
 
+    if (op == "mastering")
+    {
+        // The mastering assistant, as on the classic Master tab. Each call answers in words; the page shows them.
+        const auto action = message["action"].toString();
+        juce::String text;
+        if (action == "start")          text = proc.startMastering();
+        else if (action == "finish")    text = proc.finishMastering();
+        else if (action == "cancel")    { proc.cancelMastering(); text = "Stopped. Nothing was changed."; }
+        else if (action == "restyle")   text = proc.restyleMaster();
+        else if (action == "undo")      text = proc.undoMaster();
+        else if (action == "beMaster")  { const auto before = proc.commands.capture(); proc.setParam (ids::role, (float) Role::Master); proc.commands.record (before, "This track set as the master"); text = "This plugin is now the master. Keep it last on the Stereo Out."; }
+        else if (action == "refStart")  text = proc.startReferencePass();
+        else if (action == "refFinish") text = proc.finishReferencePass();
+        else if (action == "refClear")  { proc.clearMasterReference(); text = "Reference cleared."; }
+        else if (action == "compare")   proc.setMasterCompare ((int) message["mode"]);
+        else if (action != "status") return refuse (op, "unknown action");
+        if (text.isNotEmpty() && emit) emit (ev::note, object ({ { "name", "mastering" }, { "text", text } }));
+        if (emit) emit (ev::mastering, buildMastering());
+        sinceMastering = 0.0;
+        return true;
+    }
+
     if (op == "session")
     {
         // The Overview page's session panel: the same balance MU-01 does when asked, and one track's level by hand.
@@ -414,6 +436,8 @@ void Bridge::tick (double dt)
     // the tool pages each have a live display with the spectrum in it
     const bool showsScope = view == "tone" || view == "tune" || view == "fx" || view == "master";
     const double specEvery = (showsEq || showsScope) ? 1.0 / 15.0 : (proc.getSettings().getInt ("ui2.bot", 1) != 0 ? 1.0 / 5.0 : 1.0e9);
+    sinceMastering += dt;
+    if (view == "master" && sinceMastering >= 0.25) { sinceMastering = 0.0; emit (ev::mastering, buildMastering()); }
     sinceSession += dt;
     if (view == "overview" && sinceSession >= 0.5) { sinceSession = 0.0; emit (ev::session, buildSession()); }
     sinceSpec += dt;
@@ -564,6 +588,25 @@ juce::var Bridge::buildEq (juce::uint64* hashOut) const
         for (float v : reachSum) reach.add (r2 (juce::jlimit (-48.0f, 36.0f, v)));
         o->setProperty ("reach", reach);
     }
+    return o;
+}
+
+juce::var Bridge::buildMastering() const
+{
+    auto lines = [this] (const char* part) { juce::Array<juce::var> a; for (auto& l : proc.masterText (part)) a.add (l); return juce::var (a); };
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("master", proc.isMasterInstance());
+    o->setProperty ("stage", (int) proc.getMasterStage());                 // 0 idle, 1 listening, 2 settling, 3 checking, 4 done
+    o->setProperty ("reference", proc.isReferencePass());
+    o->setProperty ("referenceName", proc.getMasterReferenceName());
+    o->setProperty ("seconds", r2 (proc.masteringSeconds()));
+    o->setProperty ("need", (double) MUProcessor::kMasterMinSeconds);
+    o->setProperty ("check", (double) MUProcessor::kMasterCheckSeconds);
+    o->setProperty ("canUndo", proc.canUndoMaster());
+    o->setProperty ("measured", proc.hasMixFacts());
+    o->setProperty ("compare", proc.getMasterCompare());
+    o->setProperty ("detected", lines ("detected")); o->setProperty ("processing", lines ("processing")); o->setProperty ("left", lines ("left"));
+    o->setProperty ("notes", lines ("notes")); o->setProperty ("report", lines ("report"));
     return o;
 }
 

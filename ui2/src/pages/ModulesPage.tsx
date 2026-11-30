@@ -3,6 +3,7 @@ import { engine, useNote, useParam } from '../bridge/engine'
 import { Control } from '../hw/Control'
 import { Module } from '../hw/Module'
 import { ToolScope } from '../hw/Scope'
+import { MasteringPanel } from './MasteringPanel'
 import { CLASSIC_ONLY, type Group, type Tool } from './spec'
 
 // Sixteen parameters shown as a row of bars (a drawn curve, a step pattern). Dragging across them sets each
@@ -92,8 +93,9 @@ export function ModulesPage({ page, tools }: { page: string; tools: Tool[] }) {
       </nav>
       <Module key={t.id} title={t.title} power={t.power} tools={action(t)} className="module-stage">
         <p className="module-about">{t.about}</p>
-        <Display tool={t} />
-        <div className="stage-controls" data-fill={count(t) <= 6 || undefined}>
+        {t.panel === 'mastering' && <MasteringPanel />}
+        {!t.panel && <Display tool={t} />}
+        <div className="stage-controls" hidden={!!t.panel} data-fill={count(t) <= 6 || undefined}>
           <Groups groups={t.groups} size={count(t) <= 3 ? 'lg' : t.groups.length > 3 || count(t) > 14 ? 'sm' : 'md'} />
         </div>
       </Module>

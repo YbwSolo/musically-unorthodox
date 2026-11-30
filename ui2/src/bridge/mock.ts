@@ -34,6 +34,8 @@ export function createMockBackend(mode: string): Backend {
   const allTracks = [{ slot: 0, name: 'Lead vocal 1', role: 'Lead vocal', master: false, lufs: -17, trim: 0, playing: true, me: true }, { slot: 1, name: 'Beat 96BPM', role: 'Beat (2-track)', master: false, lufs: -13, trim: 0, playing: true, me: false },
                       { slot: 2, name: 'Kick', role: 'Kick', master: false, lufs: -19, trim: 0, playing: true, me: false }, { slot: 3, name: '808', role: 'Bass / 808', master: false, lufs: -15, trim: 0, playing: true, me: false }]
   const mockTracks = showcase ? allTracks : allTracks.slice(0, 1)
+  const mockMaster = { master: showcase, stage: 0, reference: false, referenceName: '', seconds: 0, need: 20, check: 30, canUndo: false, measured: false, compare: 0,
+                       detected: [] as string[], processing: [] as string[], left: [] as string[], notes: [] as string[], report: [] as string[] }
   const defaults = [[80, 0], [200, -2.5], [450, 0], [900, 1.5], [2500, 0], [4200, 3], [8000, 0], [12000, 2]]
   defaults.forEach(([f, g], b) => {
     bool(`eqB${b}On`, `Band ${b + 1}`, g !== 0 ? 1 : 0)
@@ -275,6 +277,19 @@ export function createMockBackend(mode: string): Backend {
       case 'action': {
         if (c.name === 'comp.auto') { const steps: Step[] = [{ id: 'compRatio', from: values.get('compRatio')!, to: 3 }, { id: 'compThreshold', from: values.get('compThreshold')!, to: -24 }]; put(steps, true); kept.push({ steps, summary: ['Compressor set for this track'] }); undone.length = 0; sync() }
         send('mu:note', { name: c.name, text: c.name === 'comp.auto' ? 'Set for lead vocal: Vocal, 3.0:1, threshold -24.0 dB.' : 'Done.' })
+        break
+      }
+      case 'mastering': {
+        if (c.action === 'beMaster') mockMaster.master = true
+        else if (c.action === 'start') { mockMaster.stage = 1; mockMaster.seconds = 21 }
+        else if (c.action === 'finish') { mockMaster.stage = 4; mockMaster.measured = true; mockMaster.canUndo = true
+          mockMaster.detected = ['Loudness -17.8 LUFS, true peak -4.1 dBTP.', 'Low end a little heavy against finished songs of this kind.']
+          mockMaster.processing = ['Low shelf -1.2 dB at 90 Hz.', 'Limiter: 3.1 dB of gain into a -1.0 dBTP ceiling.']
+          mockMaster.left = ['Stereo width: already where it should be.']; mockMaster.report = ['Master: -14.1 LUFS, -1.0 dBTP.'] }
+        else if (c.action === 'cancel') mockMaster.stage = 0
+        else if (c.action === 'undo') { mockMaster.stage = 0; mockMaster.canUndo = false }
+        else if (c.action === 'compare') mockMaster.compare = c.mode ?? 0
+        send('mu:mastering', { ...mockMaster })
         break
       }
       case 'session': {
