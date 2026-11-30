@@ -1,0 +1,86 @@
+[
+ {
+  "sine_hz": 1245.0,
+  "clipper": "hard clip",
+  "aliasing_db": -46.5,
+  "harmonics_db": -12.7,
+  "peak": 0.955
+ },
+ {
+  "sine_hz": 1245.0,
+  "clipper": "Airwindows ClipOnly2",
+  "aliasing_db": -41.2,
+  "harmonics_db": -12.9,
+  "peak": 0.955
+ },
+ {
+  "sine_hz": 1245.0,
+  "clipper": "MU clipper, softness 0",
+  "aliasing_db": -62.9,
+  "harmonics_db": -12.7,
+  "peak": 0.9933
+ },
+ {
+  "sine_hz": 1245.0,
+  "clipper": "MU clipper, softness 0.5",
+  "aliasing_db": -63.4,
+  "harmonics_db": -12.9,
+  "peak": 0.9656
+ },
+ {
+  "sine_hz": 3729.0,
+  "clipper": "hard clip",
+  "aliasing_db": -31.4,
+  "harmonics_db": -12.7,
+  "peak": 0.955
+ },
+ {
+  "sine_hz": 3729.0,
+  "clipper": "Airwindows ClipOnly2",
+  "aliasing_db": -26.9,
+  "harmonics_db": -13.9,
+  "peak": 0.955
+ },
+ {
+  "sine_hz": 3729.0,
+  "clipper": "MU clipper, softness 0",
+  "aliasing_db": -58.1,
+  "harmonics_db": -12.7,
+  "peak": 1.068
+ },
+ {
+  "sine_hz": 3729.0,
+  "clipper": "MU clipper, softness 0.5",
+  "aliasing_db": -63.3,
+  "harmonics_db": -13.0,
+  "peak": 1.0555
+ },
+ {
+  "sine_hz": 6163.0,
+  "clipper": "hard clip",
+  "aliasing_db": -25.2,
+  "harmonics_db": -12.9,
+  "peak": 0.955
+ },
+ {
+  "sine_hz": 6163.0,
+  "clipper": "Airwindows ClipOnly2",
+  "aliasing_db": -17.0,
+  "harmonics_db": -15.6,
+  "peak": 0.955
+ },
+ {
+  "sine_hz": 6163.0,
+  "clipper": "MU clipper, softness 0",
+  "aliasing_db": -52.4,
+  "harmonics_db": -12.9,
+  "peak": 1.1948
+ },
+ {
+  "sine_hz": 6163.0,
+  "clipper": "MU clipper, softness 0.5",
+  "aliasing_db": -61.4,
+  "harmonics_db": -13.1,
+  "peak": 1.1804
+ }
+]
