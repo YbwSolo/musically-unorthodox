@@ -66,6 +66,8 @@ export function Dial({ n, text, label, name, size = 'lg', from = 0, onStart, onM
         {/* the lit ring: how far the control is from where it rests, readable from across the room */}
         <svg className="knob-ring" viewBox="0 0 100 100" aria-hidden="true">
           <path className="ring-track" d={RING} pathLength={100} />
+          {/* the glow is a second, wider stroke: a blur filter here is slow in Logic's web view */}
+          <path className="ring-glow" d={RING} pathLength={100} strokeDasharray={`${Math.abs(n - from) * 100} 100`} strokeDashoffset={-Math.min(n, from) * 100} />
           <path className="ring-value" d={RING} pathLength={100} strokeDasharray={`${Math.abs(n - from) * 100} 100`} strokeDashoffset={-Math.min(n, from) * 100} />
         </svg>
         <div className="knob-skirt" />

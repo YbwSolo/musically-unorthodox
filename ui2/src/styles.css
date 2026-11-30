@@ -370,9 +370,11 @@ button { font: inherit; color: inherit; }
 /* every knob: a ring that lights as far as the control is turned */
 .knob-ring { position: absolute; inset: -0.62em; width: calc(100% + 1.24em); height: calc(100% + 1.24em); pointer-events: none; overflow: visible; }
 .knob-ring path { fill: none; stroke-linecap: round; }
-.ring-track { stroke: #0c0c0c; stroke-width: 3.4; filter: drop-shadow(0 0.06em 0 rgba(255,255,255,0.07)); }
-.ring-value { stroke: var(--yellow); stroke-width: 2.6; filter: drop-shadow(0 0 0.32em rgba(251,242,13,0.75)); transition: stroke 0.15s; }
-.module:not([data-on]) .ring-value { stroke: #8f8a1f; filter: none; }
+.ring-track { stroke: #0c0c0c; stroke-width: 3.4; }
+.ring-glow { stroke: rgba(251,242,13,0.22); stroke-width: 7; }
+.ring-value { stroke: var(--yellow); stroke-width: 2.6; }
+.module:not([data-on]) .ring-value { stroke: #8f8a1f; }
+.module:not([data-on]) .ring-glow { stroke: none; }
 .control { padding-top: 0.55em; }
 .control .knob { margin: 0.2rem 0.5rem 0; }
 
