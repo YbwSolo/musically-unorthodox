@@ -278,6 +278,26 @@ bool Bridge::handle (const juce::var& message)
         return true;
     }
 
+    if (op == "session")
+    {
+        // The Overview page's session panel: the same balance MU-01 does when asked, and one track's level by hand.
+        const auto action = message["action"].toString();
+        juce::String text;
+        if (action == "balance") text = proc.getAssistant().balanceSession();
+        else if (action == "back") text = proc.getAssistant().levelsBack();
+        else if (action == "trim")
+        {
+            auto* client = proc.getBus().clientAt ((int) message["slot"]);
+            if (client == nullptr || ! message["db"].isDouble() && ! message["db"].isInt()) return refuse (op, "no such track");
+            client->setTrimDb (juce::jlimit (-24.0f, 24.0f, (float) (double) message["db"]));
+        }
+        else if (action != "list") return refuse (op, "unknown action");
+        if (text.isNotEmpty() && emit) emit (ev::note, object ({ { "name", "session" }, { "text", text } }));
+        if (emit) emit (ev::session, buildSession());
+        sinceSession = 0.0;
+        return true;
+    }
+
     if (op == "presets") return handlePresets (message);
     if (op == "practice") return handlePractice (message);
 
@@ -394,6 +414,8 @@ void Bridge::tick (double dt)
     // the tool pages each have a live display with the spectrum in it
     const bool showsScope = view == "tone" || view == "tune" || view == "fx" || view == "master";
     const double specEvery = (showsEq || showsScope) ? 1.0 / 15.0 : (proc.getSettings().getInt ("ui2.bot", 1) != 0 ? 1.0 / 5.0 : 1.0e9);
+    sinceSession += dt;
+    if (view == "overview" && sinceSession >= 0.5) { sinceSession = 0.0; emit (ev::session, buildSession()); }
     sinceSpec += dt;
     if (sinceSpec >= specEvery) { sinceSpec = 0.0; emit (ev::spec, buildSpec()); }
 
@@ -503,7 +525,8 @@ juce::var Bridge::buildEq (juce::uint64* hashOut) const
     const double fs = proc.getSampleRate() > 0.0 ? proc.getSampleRate() : 48000.0;
     const bool on = proc.getParam (ids::eqEnabled) > 0.5f;
     juce::Array<juce::var> bands, curve;
-    std::array<float, kCurvePoints> sum {};
+    std::array<float, kCurvePoints> sum {}, reachSum {};
+    bool anyDynamic = false;
     juce::uint64 hash = on ? 1469598103934665603ull : 1099511628211ull;
     auto mix = [&hash] (float v) { juce::uint32 bits = 0; std::memcpy (&bits, &v, sizeof (bits)); hash = (hash ^ bits) * 1099511628211ull; };
     mix ((float) fs);
@@ -511,9 +534,20 @@ juce::var Bridge::buildEq (juce::uint64* hashOut) const
     for (int b = 0; b < kNumEQBands; ++b)
     {
         const auto s = proc.getBandSettings (b);
-        mix (s.enabled ? 1.0f : 0.0f); mix ((float) (int) s.type); mix (s.freqHz); mix (s.gainDb); mix (s.q); mix ((float) s.slope); mix (s.dynamic ? 1.0f : 0.0f);
-        bands.add (object ({ { "on", s.enabled }, { "type", (int) s.type }, { "f", r2 (s.freqHz) }, { "g", r2 (s.gainDb) }, { "q", r2 (s.q) }, { "dyn", s.dynamic } }));
+        mix (s.enabled ? 1.0f : 0.0f); mix ((float) (int) s.type); mix (s.freqHz); mix (s.gainDb); mix (s.q); mix ((float) s.slope); mix (s.dynamic ? 1.0f : 0.0f); mix (s.rangeDb); mix (s.thresholdDb);
+        bands.add (object ({ { "on", s.enabled }, { "type", (int) s.type }, { "f", r2 (s.freqHz) }, { "g", r2 (s.gainDb) }, { "q", r2 (s.q) }, { "dyn", s.dynamic },
+                             { "range", r2 (s.dynamic ? s.rangeDb : 0.0f) }, { "thr", r2 (s.thresholdDb) } }));
         if (! s.enabled) continue;
+        // a dynamic band has no fixed gain: it moves by up to its range while the sound is over its threshold. A
+        // second curve shows the EQ with every dynamic band at the end of its travel, so a dynamic cut can be seen.
+        {
+            auto full = s;
+            if (s.dynamic && std::abs (s.rangeDb) > 0.05f) { full.gainDb = s.gainDb + s.rangeDb; anyDynamic = true; }
+            std::array<BiquadCoeffs, EQEngine::kMaxStages> fullStages {};
+            const int fn = EQEngine::computeStages (full, fs, fullStages);
+            for (int i = 0; i < kCurvePoints; ++i)
+                for (int k = 0; k < fn; ++k) reachSum[(size_t) i] += EQEngine::magnitudeDb (fullStages[(size_t) k], curveHz (i), fs);
+        }
         // the engine's own filter design and its own magnitude maths: the curve drawn is the curve applied
         std::array<BiquadCoeffs, EQEngine::kMaxStages> stages {};
         const int n = EQEngine::computeStages (s, fs, stages);
@@ -522,7 +556,25 @@ juce::var Bridge::buildEq (juce::uint64* hashOut) const
     }
     if (hashOut != nullptr) *hashOut = hash;
     for (float v : sum) curve.add (r2 (juce::jlimit (-48.0f, 36.0f, v)));
-    return object ({ { "on", on }, { "fs", fs }, { "bands", bands }, { "curve", curve } });
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("on", on); o->setProperty ("fs", fs); o->setProperty ("bands", bands); o->setProperty ("curve", curve);
+    if (anyDynamic)
+    {
+        juce::Array<juce::var> reach;
+        for (float v : reachSum) reach.add (r2 (juce::jlimit (-48.0f, 36.0f, v)));
+        o->setProperty ("reach", reach);
+    }
+    return o;
+}
+
+juce::var Bridge::buildSession() const
+{
+    juce::Array<juce::var> list;
+    const auto names = roleNames();
+    for (auto& t : proc.getBus().collectTracks())
+        list.add (object ({ { "slot", t.slot }, { "name", t.name }, { "role", names[juce::jlimit (0, names.size() - 1, (int) t.role)] }, { "master", t.role == Role::Master },
+                            { "lufs", r2 (t.shortLufs) }, { "trim", r2 (t.trimDb) }, { "playing", t.playing }, { "me", t.slot == proc.getSlot() } }));
+    return object ({ { "tracks", list } });
 }
 
 juce::var Bridge::buildSpec() const
@@ -548,7 +600,10 @@ juce::var Bridge::buildSpec() const
         for (float v : out) list.add (std::round ((double) juce::jlimit (-120.0f, 20.0f, v) * 2.0) / 2.0);
         return list;
     };
-    return object ({ { "pre", gather (proc.getPreSpectrum()) }, { "post", gather (proc.getSpectrum()) } });
+    // how far each dynamic EQ band is moving at this moment, so the page can show it working
+    juce::Array<juce::var> moving;
+    for (int b = 0; b < kNumEQBands; ++b) moving.add (r2 (proc.getEQ().getBandDynamicOffsetDb (b)));
+    return object ({ { "pre", gather (proc.getPreSpectrum()) }, { "post", gather (proc.getSpectrum()) }, { "dyn", moving } });
 }
 
 void Bridge::sendDyn()

@@ -112,6 +112,21 @@ const Job kJobs[] = {
 };
 const char* kFinish = "\\b((finish|mix) (it|this|that|my|the)( (vocal|voice|track|beat|verse|hook|take|recording|song))?( for me)?|mix (it )?for me|auto ?mix|do your (thing|magic)|work your magic"
                       "|make (it|this|that|my vocal|the vocal|my voice|the voice|my track|the track|the beat|my beat) sound (a lot |much |way |so much |really )?(better|good|great|amazing|professional|pro|finished|polished|expensive|proper|clean and loud))\\b";
+const char* kRoom = "\\b(make (some |more )?(room|space)( in (the|my) (beat|instrumental|track|music))?( for (the|my) (vocal|voice|vocals))?|(fix|sort|clear) (the |that )?(clash(es)?|masking)|carve (out )?(the |my )?(beat|instrumental)|duck (the |my )?(beat|instrumental)"
+                    "|(the |my )?(beat|instrumental) is (covering|drowning|burying|masking|over) (the |my )?(vocal|voice|vocals)|(the |my )?(vocal|voice|vocals) (is|are|gets?) (buried|drowned|lost|covered))\\b";
+// ---- the other tracks of the song, by what they are
+struct TrackWord { const char* words; int role; };
+const TrackWord kTrackWords[] = {
+    { "kick", (int) Role::Kick }, { "808s?|sub|bass", (int) Role::Bass808 }, { "drums?|snare|claps?|hi-?hats?|hats|percussion|percs?", (int) Role::Drums },
+    { "melod(y|ies)|keys|piano|guitar|synth|pad|sample|chords|strings", (int) Role::Melody }, { "beat|instrumental", (int) Role::Beat }, { "fx|risers?", (int) Role::FX },
+    { "backing vocals?|backing|ad-?libs?", (int) Role::BackingVocal }, { "lead vocals?|lead|vocals?|voice", (int) Role::Vocal },
+};
+// "the kick", "my 808": with the article it is a track; "more bass" without one is the tone of this track
+const char* kTrack = "\\b(the|my|that|this) (kick|808s?|sub|bass|drums?|snare|claps?|hi-?hats?|hats|percussion|percs?|melod(y|ies)|keys|piano|guitar|synth|pad|sample|chords|strings|beat|instrumental|fx|risers?|backing vocals?|ad-?libs?)\\b";
+const char* kTrackVocal = "\\b(the|my) (lead vocals?|vocals?|voice)\\b.*\\b(up|down|louder|quieter|loud|quiet)\\b|\\b(turn|bring|push|pull) (up |down )?(the|my) (lead vocals?|vocals?|voice)\\b";
+const char* kBalance = "\\b(balance (the |my |this |all (the )?)?(mix|levels?|session|tracks|beat|song|everything|instruments|it)|level (everything|it all|all of (it|them)|the tracks|the mix|them all|the beat|the instruments)"
+                       "|(set|sort|fix|do|get) (the |my |all the )?levels( (right|ready|for me))?|gain ?stag(e|ing)|sits? (nice|nicely|right|well|better|good|properly)|rough mix|static mix)\\b";
+const char* kLevelsBack = "\\b((put|set|get) (the |my )?levels back|levels back|undo (the |that )?(balance|levels?)|unbalance)\\b";
 const char* kMaster = "\\b(master (it|this|that|the|my)( (song|track|beat|mix|tune))?( for me)?|(do|make|give me) (a|the) master|mastering|master for (streaming|spotify|youtube|apple music))\\b";
 
 // ---- the tools that can be named for an exact setting
@@ -258,7 +273,14 @@ juce::StringArray Assistant::actionNames()
     return out;
 }
 
-Reading Assistant::read (const juce::String& text, const juce::var& catalogue, bool haveFindings, bool haveOffer)
+int Assistant::roleOfTrackWord (const juce::String& word)
+{
+    const auto w = " " + word.toLowerCase().toStdString() + " ";
+    for (auto& t : kTrackWords) if (has (w, (std::string ("\\b(") + t.words + ")\\b").c_str())) return t.role;
+    return -1;
+}
+
+Reading Assistant::read (const juce::String& text, const juce::var& catalogue, bool haveFindings, bool haveOffer, bool otherTracks)
 {
     Reading r;
     const auto all = normalise (text);
@@ -298,6 +320,18 @@ Reading Assistant::read (const juce::String& text, const juce::var& catalogue, b
         { flush(); Step again; again.kind = Step::Kind::Again; again.strength = has (c, kLots) ? -0.8f : has (c, kSlight) ? -0.3f : -0.5f; r.steps.push_back (again); continue; }
 
         const bool taking = has (c, kOff) || has (c, kLess);
+        if (has (c, kLevelsBack)) { flush(); Step back; back.kind = Step::Kind::LevelsBack; r.steps.push_back (back); continue; }
+        if (! has (c, kOff) && has (c, kBalance)) { flush(); Step bal; bal.kind = Step::Kind::Balance; r.steps.push_back (bal); continue; }
+        // "cut through the beat" and "over the beat" describe this track; they do not ask anything of the beat
+        if (otherTracks && ! has (c, kRoom) && ! has (c, "\\b(through|over|on top of|in front of|above|against) (the|my) (beat|instrumental)\\b") && (has (c, kTrack) || has (c, kTrackVocal)))
+        {
+            std::smatch m;
+            std::string word;
+            if (std::regex_search (c, m, Rx (kTrack))) word = m[2].str();
+            else word = "vocal";
+            flush(); Step t; t.kind = Step::Kind::Track; t.name = juce::String (word); t.text = juce::String (c).trim(); r.steps.push_back (t); continue;
+        }
+        if (! taking && has (c, kRoom)) { flush(); Step room; room.kind = Step::Kind::Room; r.steps.push_back (room); continue; }
         if (! taking && has (c, kMaster)) { flush(); Step m; m.kind = Step::Kind::Master; r.steps.push_back (m); continue; }
         if (! taking && has (c, kFinish)) { flush(); Step f; f.kind = Step::Kind::Finish; r.steps.push_back (f); continue; }
         {
@@ -352,7 +386,7 @@ juce::String Assistant::schema (const juce::StringArray& commandIds)
     auto quoted = [] (const juce::StringArray& a) { juce::StringArray q; for (auto& s : a) q.add ("\"" + s + "\""); return q.joinIntoString (","); };
     return "{\"type\":\"object\",\"properties\":{"
            "\"steps\":{\"type\":\"array\",\"maxItems\":4,\"items\":{\"type\":\"object\",\"properties\":{"
-             "\"do\":{\"enum\":[\"answer\",\"analyse\",\"apply_findings\",\"shape\",\"set\",\"keep\",\"put_back\",\"undo\",\"sound\",\"finish\",\"master\",\"action\"]},"
+             "\"do\":{\"enum\":[\"answer\",\"analyse\",\"apply_findings\",\"shape\",\"set\",\"keep\",\"put_back\",\"undo\",\"sound\",\"finish\",\"master\",\"action\",\"room\",\"balance\"]},"
              "\"sound\":{\"enum\":[" + quoted (soundNames()) + "]},"
              "\"action\":{\"enum\":[" + quoted (actionNames()) + "]},"
              "\"strength\":{\"enum\":[\"gentle\",\"normal\",\"firm\"]},"
@@ -393,6 +427,8 @@ Reading Assistant::readModel (const juce::String& json, const juce::StringArray&
             else if (what == "undo") s.kind = Step::Kind::Undo;
             else if (what == "finish") s.kind = Step::Kind::Finish;
             else if (what == "master") s.kind = Step::Kind::Master;
+            else if (what == "room") s.kind = Step::Kind::Room;
+            else if (what == "balance") s.kind = Step::Kind::Balance;
             else if (what == "sound")
             {
                 const auto named = item["sound"].toString();
@@ -447,6 +483,7 @@ void Assistant::clear()
 {
     if (offerToken != 0) putBack();
     if (listening) { proc.cancelListening(); listening = false; }
+    mixing = false; mixDid.clear();
     if (finishing) { proc.cancelFinish(); finishing = false; }
     if (mastering) { proc.cancelMastering(); mastering = false; }
     waiting = false; lastMoves.clear();
@@ -608,6 +645,21 @@ void Assistant::say (const juce::String& typed)
     touch();
 
     auto reading = read (text, proc.commands.catalogue(), ! findings.empty(), offerToken != 0);
+    {
+        // "the bass" is another track only if there is one with the plugin on it; otherwise it is this track's own sound
+        bool mineAfterAll = false;
+        for (auto& st : reading.steps)
+            if (st.kind == Step::Kind::Track)
+            {
+                const int role = roleOfTrackWord (st.name);
+                bool elsewhere = false;
+                for (auto& t : proc.getBus().collectTracks())
+                    if (t.slot != proc.getSlot() && ((int) t.role == role || t.name.containsIgnoreCase (st.name))) elsewhere = true;
+                const bool tone = st.name == "bass" || st.name == "sub";
+                if (! elsewhere && ((int) proc.getEffectiveRole() == role || tone)) mineAfterAll = true;
+            }
+        if (mineAfterAll) reading = read (text, proc.commands.catalogue(), ! findings.empty(), offerToken != 0, false);
+    }
     const auto ai = proc.getAI().getStatus();
     if (! reading.sure && ai.available && ! ai.busy)
     {
@@ -675,6 +727,8 @@ void Assistant::run (const Reading& reading, bool fromModel)
             case Step::Kind::ApplyFindings:
             {
                 if (findings.empty()) { notes.add ("I have not analysed this track yet: say \"analyse my vocal\" with the song playing."); break; }
+                if (std::none_of (findings.begin(), findings.end(), [] (const Suggestion& f) { return f.kind != Suggestion::Kind::Masking && f.kind != Suggestion::Kind::VocalRoom; }))
+                { notes.add ("What is left from the analysis is about another track covering this one: say \"make room in the beat\" and I will make that cut on that track's plugin."); break; }
                 begin();
                 int other = 0;
                 for (auto s : findings)
@@ -683,10 +737,10 @@ void Assistant::run (const Reading& reading, bool fromModel)
                     s.band.gainDb *= step.strength; s.band.rangeDb *= step.strength; s.amountDb *= step.strength;
                     proc.applySuggestion (s);
                 }
-                if (other > 0) notes.add (juce::String (other) + (other == 1 ? " finding is" : " findings are") + " about how this track sits against another one: that is done on the Mix page.");
+                if (other > 0) notes.add (juce::String (other) + (other == 1 ? " finding is" : " findings are") + " about another track covering this one: say \"make room in the beat\" and I will make that cut on that track's plugin.");
                 did.add (step.strength < 0.9f ? "I put the findings in at a little over half strength, so the voice stays natural."
                          : step.strength > 1.1f ? "I put the findings in firmly." : "I put the findings in.");
-                findings.clear();
+                findings.erase (std::remove_if (findings.begin(), findings.end(), [] (const Suggestion& s) { return s.kind != Suggestion::Kind::Masking && s.kind != Suggestion::Kind::VocalRoom; }), findings.end());
                 break;
             }
             case Step::Kind::Set:
@@ -741,13 +795,40 @@ void Assistant::run (const Reading& reading, bool fromModel)
                 if (offerToken != 0) keep();                       // what is being heard is what gets mixed
                 const bool master = step.kind == Step::Kind::Master;
                 jobBefore = proc.commands.capture();
+                masterDecided = false; jobStarted = juce::Time::getMillisecondCounter(); mixDid.clear();
+                const auto role = proc.getEffectiveRole();
+                if (! master && (role == Role::Vocal || role == Role::BackingVocal))
+                {
+                    // A voice gets the whole pass, in the order an engineer works: listen and find what is wrong,
+                    // corrective EQ, compression, and only then the peaks, esses, space and level, measured on
+                    // the result of the first three.
+                    proc.startListening();
+                    listening = true; mixing = true; listenStarted = jobStarted;
+                    did.add ("Mixing this vocal in three passes. First I am listening for what is wrong with it ("
+                             + juce::String (juce::roundToInt (MUProcessor::kListenSeconds)) + " seconds), then about 25 more for the rest. Keep the song playing where the vocal is.");
+                    break;
+                }
                 const auto text = master ? proc.startMastering() : proc.startFinish();
                 did.add (text);
                 if (master) mastering = proc.getMasterStage() == MUProcessor::MasterStage::Listening;
                 else finishing = proc.getFinishStage() == MUProcessor::FinishStage::Listening;
-                masterDecided = false; jobStarted = juce::Time::getMillisecondCounter();
                 break;
             }
+            case Step::Kind::Room:
+                if (changing) { notes.add ("Making room is done on the other track's plugin, so ask for it on its own."); break; }
+                did.add (makeRoom());
+                break;
+            case Step::Kind::Balance:
+                if (changing) { notes.add ("Balancing is done across all the tracks, so ask for it on its own."); break; }
+                did.add (balanceSession());
+                break;
+            case Step::Kind::LevelsBack:
+                did.add (levelsBack());
+                break;
+            case Step::Kind::Track:
+                if (changing) { notes.add ("That part is about another track: ask for it on its own and I will do it on that track's plugin."); break; }
+                did.add (onTrack (step));
+                break;
             case Step::Kind::Answer: break;
         }
     }
@@ -788,6 +869,182 @@ bool Assistant::loadSound (const Step& step, juce::StringArray& did, juce::Strin
     return true;
 }
 
+// The middle of a mix pass. The listening is done: what it found goes in (the faults in this track itself, at full
+// strength), the compressor is set if it is not working yet, and Finish starts measuring the result.
+void Assistant::mixAfterListening()
+{
+    listening = false;
+    juce::String status;
+    auto found = proc.analyse (status);
+    juce::StringArray eqMoves, other;
+    std::vector<Suggestion> aboutOthers;
+    for (auto& s : found)
+    {
+        if (s.kind == Suggestion::Kind::Masking || s.kind == Suggestion::Kind::VocalRoom) { aboutOthers.push_back (s); continue; }
+        proc.applySuggestion (s);
+        (s.kind == Suggestion::Kind::EqBand ? eqMoves : other).add (s.title + " (" + s.action.substring (0, 1).toLowerCase() + s.action.substring (1) + ")");
+    }
+    findings = aboutOthers;                              // what is left is about other tracks: "make room" uses it
+    if (eqMoves.isEmpty()) mixDid.add (status.isNotEmpty() && found.empty() ? "EQ: " + status : juce::String ("EQ: I measured the tone against finished vocals and found no fault that needs a cut or a lift, so the EQ is as you had it."));
+    else mixDid.add ("EQ, " + juce::String (eqMoves.size()) + (eqMoves.size() == 1 ? " move: " : " moves: ") + eqMoves.joinIntoString ("; ")
+                     + ". Open the EQ page to see them: a dashed line is a dynamic cut, which only works while the fault is sounding.");
+    if (! other.isEmpty()) mixDid.add (other.joinIntoString ("; ") + ".");
+    if (proc.getParam (ids::compEnabled) < 0.5f)
+    {
+        const auto comp = proc.autoCompressor();
+        if (comp.isNotEmpty()) mixDid.add ("Compressor: " + comp);
+    }
+    else mixDid.add ("Compressor: already working, so I left it as it is set.");
+    if (! aboutOthers.empty())
+        mixDid.add (juce::String ((int) aboutOthers.size()) + (aboutOthers.size() == 1 ? " finding is" : " findings are")
+                    + " about another track covering this one (" + aboutOthers.front().title + "). Say \"make room in the beat\" and I will make that cut on that track's plugin.");
+    const auto text = proc.startFinish();
+    finishing = proc.getFinishStage() == MUProcessor::FinishStage::Listening;
+    if (! finishing)
+    {
+        mixing = false;
+        offerFrom (jobBefore, mixDid.joinIntoString (" ") + " " + text + " You are hearing it now: keep it, or put it back.", false, mixDid.joinIntoString (" ") + " " + text);
+        jobBefore.clear(); mixDid.clear();
+        return;
+    }
+    post ("Pass one done. " + mixDid.joinIntoString (" ") + " Now measuring the result for the peaks, esses, space and level: keep it playing.");
+}
+
+// ---- the session: every track with the plugin on it
+void Assistant::rememberLevels()
+{
+    std::vector<std::pair<int, float>> now;
+    for (auto& t : proc.getBus().collectTracks()) now.push_back ({ t.slot, t.trimDb });
+    levelUndo.push_back (now);
+    if (levelUndo.size() > 12) levelUndo.erase (levelUndo.begin());
+}
+
+juce::String Assistant::balanceSession()
+{
+    auto& bus = proc.getBus();
+    const auto tracks = bus.collectTracks();
+    int tracksOnly = 0;
+    for (auto& t : tracks) if (t.role != Role::Master) ++tracksOnly;
+    if (tracksOnly < 2)
+        return "Balancing sets the tracks against each other, so it needs the plugin on at least two of them (there is " + juce::String (tracksOnly) + " in this session). Put MU on each track you want levelled, play the song, and ask again.";
+    const auto plan = bus.computePlan (proc.currentTargets());
+    if (! plan.usable)
+        return plan.summary.isNotEmpty() ? plan.summary : juce::String ("I could not measure the tracks yet. Play the busiest part of the song for a few seconds so every track is heard, then ask again.");
+    rememberLevels();
+    bus.applyPlan (plan, 1.0f);
+    juce::StringArray moved;
+    for (auto& m : plan.moves) if (std::abs (m.deltaDb) >= 0.1f) moved.add (m.name + " " + (m.deltaDb > 0.0f ? "+" : "") + juce::String (m.deltaDb, 1) + " dB");
+    if (moved.isEmpty()) return "The levels are already where a balanced mix of these tracks sits, so I moved nothing. " + plan.summary;
+    return "Levels set across " + juce::String ((int) plan.moves.size()) + " tracks, each on its own plugin's Level trim: " + moved.joinIntoString ("; ") + ". " + plan.summary
+         + " The Overview page shows every track. Say \"put the levels back\" to undo.";
+}
+
+juce::String Assistant::levelsBack()
+{
+    if (levelUndo.empty()) return "I have not moved any levels from here, so there is nothing to put back.";
+    auto& bus = proc.getBus();
+    int n = 0;
+    for (auto& [slot, trim] : levelUndo.back()) if (auto* c = bus.clientAt (slot)) { if (std::abs (c->getTrimDb() - trim) > 0.01f) ++n; c->setTrimDb (trim); }
+    levelUndo.pop_back();
+    return n == 0 ? juce::String ("The levels were already as they were.") : "Levels put back on " + juce::String (n) + (n == 1 ? " track." : " tracks.");
+}
+
+// A request about another track. Its level is moved from here; anything else is read by MU-01 on that track.
+juce::String Assistant::onTrack (const Step& step)
+{
+    auto& bus = proc.getBus();
+    const int role = roleOfTrackWord (step.name);
+    std::vector<TrackInfo> named, byRole;
+    for (auto& t : bus.collectTracks())
+    {
+        if (t.slot == proc.getSlot()) continue;
+        if (t.name.containsIgnoreCase (step.name)) named.push_back (t);
+        if ((int) t.role == role) byRole.push_back (t);
+    }
+    const auto& targets = named.empty() ? byRole : named;
+    if (targets.empty())
+        return "There is no " + step.name + " track with the plugin on it in this session, so I cannot reach it. Put MU on that track (and set what it is on the Master page) and ask again.";
+
+    // what is being asked of it: the track's own name taken out ("the bass" is not a request for more bass), then
+    // read without looking for track names again
+    const juce::String request (std::regex_replace (std::regex_replace (" " + step.text.toStdString() + " ", Rx (kTrack), " "), Rx ("\\b(the|my) (lead vocals?|vocals?|voice)\\b"), " "));
+    const auto ask = read (request, proc.commands.catalogue(), false, false, false);
+    bool levelOnly = ! ask.steps.empty();
+    float db = 0.0f;
+    for (auto& st : ask.steps)
+    {
+        if (st.kind != Step::Kind::Shape) { levelOnly = false; break; }
+        for (auto& m : st.moves) { if (m.what != "level") levelOnly = false; else db += 2.5f * m.amount * (float) m.dir; }
+    }
+    const auto text = normalise (step.text);
+    if (! levelOnly && ask.steps.empty() && has (text, "\\b(up|turn up|bring up)\\b")) { levelOnly = true; db = 2.5f * amountOf (text); }
+    if (! levelOnly && ask.steps.empty() && has (text, "\\b(down|turn down|bring down)\\b")) { levelOnly = true; db = -2.5f * amountOf (text); }
+
+    juce::StringArray done;
+    if (levelOnly && std::abs (db) > 0.05f)
+    {
+        rememberLevels();
+        for (auto& t : targets)
+            if (auto* c = bus.clientAt (t.slot))
+            {
+                const float next = juce::jlimit (-24.0f, 24.0f, c->getTrimDb() + db);
+                c->setTrimDb (next);
+                done.add (t.name + " " + (db > 0.0f ? "+" : "") + juce::String (db, 1) + " dB (its trim is now " + (next > 0.0f ? "+" : "") + juce::String (next, 1) + " dB)");
+            }
+        return done.joinIntoString ("; ") + ". That is the Level trim on that track's own plugin. Say \"put the levels back\" to undo.";
+    }
+    for (auto& t : targets)
+        if (auto* c = bus.clientAt (t.slot))
+        {
+            const auto said = c->askFromElsewhere (request, proc.getDisplayName());
+            done.add (said.isNotEmpty() ? "On \"" + t.name + "\": " + said : "I did not follow what to change on \"" + t.name + "\". Try \"more rumble on the bass\", \"make the kick louder\", \"brighter hats\".");
+        }
+    return done.joinIntoString (" ") + " Those changes are on that track's plugin: its own Undo takes them back.";
+}
+
+juce::String Assistant::sayFromElsewhere (const juce::String& typed, const juce::String& from)
+{
+    // only what can be done at once: a change in feel, a setting, a sound, a one-press job. Nothing that has to
+    // listen first, and nothing left waiting for a decision on a plugin nobody is looking at.
+    const auto reading = read (typed, proc.commands.catalogue(), false, false, false);
+    if (offerToken != 0) keep();
+    const auto before = proc.commands.capture();
+    juce::StringArray notes, did;
+    for (auto& step : reading.steps)
+    {
+        if (step.kind == Step::Kind::Shape) { for (auto& m : step.moves) if (shape (m, notes)) did.add (describe (m)); }
+        else if (step.kind == Step::Kind::Set) { const auto plan = proc.commands.check (step.commands); if (plan.error.isEmpty() && ! plan.changes.empty()) proc.commands.put (plan); }
+        else if (step.kind == Step::Kind::Sound) loadSound (step, did, notes);
+        else if (step.kind == Step::Kind::Action)
+        {
+            if (step.name == "comp.auto") proc.autoCompressor(); else if (step.name == "reverb.fit") proc.fitReverb(); else if (step.name == "tone.fit") proc.fitTone(); else if (step.name == "eq.reset") proc.resetEQ();
+        }
+    }
+    const auto plan = proc.commands.record (before, "Asked from " + from + ": " + typed.trim().substring (0, 60));
+    if (plan.changes.empty()) return {};
+    Turn t; t.text = "Changed from \"" + from + "\": " + typed.trim(); t.lines = plan.summary;
+    talk.push_back (t); touch();
+    return plan.summary.joinIntoString ("; ");
+}
+
+// Other tracks covering this one. The cut is made on the other track's plugin, where its own Undo takes it back.
+juce::String Assistant::makeRoom()
+{
+    std::vector<Suggestion> mine;
+    for (auto& s : findings) if (s.kind == Suggestion::Kind::Masking || s.kind == Suggestion::Kind::VocalRoom) mine.push_back (s);
+    if (mine.empty())
+    {
+        juce::String status;
+        for (auto& s : proc.analyse (status)) if (s.kind == Suggestion::Kind::Masking || s.kind == Suggestion::Kind::VocalRoom) mine.push_back (s);
+    }
+    if (mine.empty())
+        return "I have not measured another track covering this one. That needs the plugin on the beat (or the track in the way) as well as on this vocal, and the song playing: then say \"analyse my vocal\" and ask me again.";
+    juce::StringArray done;
+    for (auto& s : mine) { const auto said = proc.applySuggestion (s); done.add (s.action.isNotEmpty() ? s.action : said); }
+    findings.erase (std::remove_if (findings.begin(), findings.end(), [] (const Suggestion& s) { return s.kind == Suggestion::Kind::Masking || s.kind == Suggestion::Kind::VocalRoom; }), findings.end());
+    return "Room made for this vocal: " + done.joinIntoString ("; ") + ". Those cuts are on the other track's plugin, not this one, and they are dynamic: they only open while that track is loud there. To take one back, open that track's plugin and press Undo.";
+}
+
 // Finish and mastering listen for a while before they change anything. When they are done, everything they changed
 // becomes one offer, the same as any other change: heard at once, compared, kept or put back.
 void Assistant::jobTick()
@@ -800,12 +1057,14 @@ void Assistant::jobTick()
         {
             finishing = false;
             juce::StringArray text; text.addLines (proc.getFinishText()); text.removeEmptyStrings();
-            const auto said = text.joinIntoString (" ");
+            auto said = text.joinIntoString (" ");
+            if (mixing) said = ("Mixed. " + mixDid.joinIntoString (" ") + " Then, measured on the result: " + said).trim();
+            mixing = false; mixDid.clear();
             offerFrom (jobBefore, (said.isNotEmpty() ? said : juce::String ("Mixed.")) + " You are hearing it now: keep it, or put it back.", false,
                        said.isNotEmpty() ? said : juce::String ("I stopped before changing anything."));
             jobBefore.clear();
         }
-        else if (elapsed > 120000) { finishing = false; proc.cancelFinish(); post ("I did not hear enough of the track to mix it. Start the song where this track is playing and ask me again."); }
+        else if (elapsed > 150000) { finishing = false; mixing = false; mixDid.clear(); proc.cancelFinish(); post ("I did not hear enough of the track to mix it. Start the song where this track is playing and ask me again."); }
     }
     if (mastering)
     {
@@ -849,7 +1108,7 @@ void Assistant::tick()
     if (listening)
     {
         const auto elapsed = juce::Time::getMillisecondCounter() - listenStarted;
-        if (proc.listenedSeconds() >= MUProcessor::kListenSeconds || elapsed > 24000) finishListening();
+        if (proc.listenedSeconds() >= MUProcessor::kListenSeconds || elapsed > 24000) { if (mixing) mixAfterListening(); else finishListening(); }
     }
     if (waiting)
     {
@@ -885,7 +1144,9 @@ juce::String Assistant::prompt() const
          "{\"do\":\"set\",\"commands\":[{\"do\":\"comp.set\",\"ratio\":4}]}: an exact setting, only when the student gives the number or names the choice.\n"
          "{\"do\":\"keep\"}: the student is happy with the OFFER. {\"do\":\"put_back\"}: they are not. {\"do\":\"undo\"}: take back the last kept change.\n"
          "{\"do\":\"sound\",\"sound\":...}: load a complete sound when the student describes one (a style, an effect, a kind of vocal). One of: " << soundNames().joinIntoString (", ") << ".\n"
-         "{\"do\":\"finish\"}: mix this track for them (asked to mix it, finish it, or make it sound good or professional). {\"do\":\"master\"}: master the song (only on the master track).\n"
+         "{\"do\":\"finish\"}: mix this track for them: it analyses the track, puts in corrective EQ, sets the compressor, then the peaks, esses, space and level (asked to mix it, finish it, or make it sound good or professional). {\"do\":\"master\"}: master the song (only on the master track).\n"
+         "{\"do\":\"balance\"}: set the level of every track that has the plugin on it against the others (asked to balance, level everything, or make things sit right).\n"
+         "{\"do\":\"room\"}: the beat or another track is covering this vocal: make a dynamic cut for it on that track's plugin (needs FINDINGS that name the other track).\n"
          "{\"do\":\"action\",\"action\":...}: comp.auto sets the compressor for this track, key.find finds the song's key, reverb.fit fits the reverb to the song, tone.fit fits the EQ to this voice, eq.reset flattens the EQ.\n"
          "{\"do\":\"answer\"}: nothing to change, just say something.\n"
          "Be decisive: when the student asks for a sound, a feeling or a fix, choose steps that change it. Only use answer alone for a real question.\n"

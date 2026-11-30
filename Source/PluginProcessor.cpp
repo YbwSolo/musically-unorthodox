@@ -864,6 +864,9 @@ void MUProcessor::setBandSettings (int b, const EQBandSettings& s)
 
 void MUProcessor::applyMaskingCut (float hz, float db)
 {
+    // asked for from another track's plugin: it goes into this one's undo, so it can be taken back here
+    const auto before = commands.capture();
+    struct Record { MUProcessor& p; const std::vector<float>& b; float hz; ~Record() { p.commands.record (b, "Room made for the vocal at " + juce::String (juce::roundToInt (hz)) + " Hz"); } } record { *this, before, hz };
     EQBandSettings s;
     s.enabled = true; s.type = EQType::Bell; s.freqHz = hz; s.gainDb = 0.0f; s.q = 1.4f;
     // Masking cuts are dynamic: they only bite while this track is actually loud there. The threshold is
@@ -1663,6 +1666,11 @@ void MUProcessor::setAutoBalanceMode (bool on)
     autoBalanceMode = on;
     apvts.state.setProperty ("autoBalanceMode", on, nullptr);
     if (isMasterInstance()) bus->setAutoBalance (on, currentTargets());
+}
+
+juce::String MUProcessor::askFromElsewhere (const juce::String& text, const juce::String& from)
+{
+    return assistant != nullptr ? assistant->sayFromElsewhere (text, from) : juce::String();
 }
 
 void MUProcessor::balanceNow()

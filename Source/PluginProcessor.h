@@ -128,6 +128,8 @@ public:
     void setTrimDb (float db) override;
     bool acceptsBalance() const override;
     void setAcceptsBalance (bool on) override { setParam (ids::autoBalance, on ? 1.0f : 0.0f); }
+    juce::String askFromElsewhere (const juce::String& text, const juce::String& from) override;
+    int getSlot() const noexcept { return slot; }
     bool fillBandsDb (std::array<float, kAnalysisBands>& out) const override;
     void applyMaskingCut (float hz, float db) override;
     float cutDbNear (float hz) const override;

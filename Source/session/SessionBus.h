@@ -40,6 +40,9 @@ public:
     // Voices only, and only if nobody has set this track's EQ yet: shape the tone to what was measured (low cut,
     // low-mid build-up, presence, air). Returns what was done, or nothing if it did not apply.
     virtual juce::String fitToneIfUntouched() = 0;
+    // A request typed to MU-01 on another track's plugin that is about this track ("more rumble on the bass").
+    // Carried out here and added to this track's own undo. Returns what was changed, or nothing if it was not understood.
+    virtual juce::String askFromElsewhere (const juce::String& text, const juce::String& from) { juce::ignoreUnused (text, from); return {}; }
 };
 
 // The key of the song as far as the session can tell, and where that came from.
@@ -103,6 +106,8 @@ public:
 
     // Message thread
     std::vector<TrackInfo> collectTracks() const;
+    /** the plugin on a track, by its slot: message thread only, null when that slot is empty */
+    SessionClient* clientAt (int slot) const { const juce::ScopedLock sl (lock); return slot >= 0 && slot < kMaxInstances && slots[(size_t) slot].used.load() ? slots[(size_t) slot].client : nullptr; }
     int getMasterSlot() const;
     int getNumInstances() const;
     BalancePlan computePlan (const BalanceTargets& targets) const;

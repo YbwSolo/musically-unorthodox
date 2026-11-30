@@ -31,6 +31,7 @@ namespace ev
     inline const juce::Identifier error  { "mu:error" };    // a call that was refused, and why
     inline const juce::Identifier command { "mu:command" }; // the answer to a "command" call: a plan, a result, what can be undone
     inline const juce::Identifier dyn    { "mu:dyn" };      // the Dynamics page's scope: new level and reduction points, each stage's reduction
+    inline const juce::Identifier session { "mu:session" }; // every track with the plugin on it: name, what it is, its level and trim
     inline const juce::Identifier presets { "mu:presets" }; // the answer to a "presets" call
     inline const juce::Identifier note   { "mu:note" };     // what an "action" did, in words
     inline const juce::Identifier assistant { "mu:assistant" };   // MU-01's conversation, whenever it changes
@@ -88,6 +89,7 @@ public:
     juce::var buildSpec() const;
     juce::var buildState() const;
     juce::var buildPresets() const;
+    juce::var buildSession() const;
     juce::var buildPractice (bool withPicture) const;
     juce::String currentView() const { return view; }
 
@@ -116,7 +118,7 @@ private:
     std::set<juce::String> gesturing, dirty;
     bool paused = false, greeted = false;
     int refused = 0;
-    double sinceFrame = 0.0, sinceSpec = 0.0, sinceState = 0.0, sinceEq = 0.0;
+    double sinceFrame = 0.0, sinceSpec = 0.0, sinceState = 0.0, sinceEq = 0.0, sinceSession = 1.0;
     juce::uint64 lastEqHash = 0;
     juce::String lastState;
     juce::var uiStats, probe;

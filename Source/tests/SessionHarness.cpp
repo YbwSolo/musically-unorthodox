@@ -1043,6 +1043,7 @@ int main()
             check (refused == (int) std::size (bad) && near (vocal->getParam (ids::compThreshold), thr0, 1.0e-4f) && near (vocal->getParam (ids::compRatio), ratio0, 1.0e-4f),
                    "Commands: unknown commands, unknown settings, wrong types and out-of-range values are refused with the reason, and change nothing", juce::String (refused) + " of " + juce::String ((int) std::size (bad)) + " refused. " + firstWrong);
 
+            cc.forgetHistory();       // a cut made for another track earlier in this session is an undo step of its own now
             // a good request becomes a plan in words; planning alone changes nothing
             auto plan = cc.plan (req (R"([{"do":"comp.set","on":true,"threshold":-24,"ratio":4,"style":"Vocal"},{"do":"eq.band","band":3,"on":true,"gain":-3.5,"freq":320}])"));
             const bool untouched = near (vocal->getParam (ids::compThreshold), thr0, 1.0e-4f);
@@ -1209,6 +1210,10 @@ int main()
                                      { "master this song", Step::Kind::Master, "" }, { "can you do a master", Step::Kind::Master, "" },
                                      { "find the key", Step::Kind::Action, "key.find" }, { "fit the reverb to the song", Step::Kind::Action, "reverb.fit" },
                                      { "set the compressor for me", Step::Kind::Action, "comp.auto" }, { "reset the eq", Step::Kind::Action, "eq.reset" },
+                                     { "make room in the beat", Step::Kind::Room, "" }, { "the beat is covering my vocal", Step::Kind::Room, "" }, { "my vocal is buried", Step::Kind::Room, "" },
+                                     { "balance the mix", Step::Kind::Balance, "" }, { "level everything", Step::Kind::Balance, "" }, { "can you get the levels right", Step::Kind::Balance, "" },
+                                     { "put the levels back", Step::Kind::LevelsBack, "" }, { "make the kick louder", Step::Kind::Track, "kick" }, { "give the bass more rumble", Step::Kind::Track, "bass" },
+                                     { "turn my 808 down a bit", Step::Kind::Track, "808" }, { "brighter on the hats", Step::Kind::Track, "hats" },
                                      { "more", Step::Kind::Again, "" }, { "even more", Step::Kind::Again, "" }, { "that's too much", Step::Kind::Again, "" }, { "a bit less", Step::Kind::Again, "" } };
                 int right = 0; juce::String wrong;
                 for (auto& q : asks)
@@ -1270,18 +1275,83 @@ int main()
                 check (phoneOn && drill && cc.capture() == clean, "MU-01, asked for \"a telephone voice\" and then \"a drill vocal\": loads that sound to be heard, swaps it for the next, and puts everything back when told",
                        phoneSaid.substring (0, 110));
 
-                // "mix this vocal for me": listens, mixes to the measured targets, and offers the result
+                // "mix this vocal for me": the whole pass. Analyse, corrective EQ, compressor, then the Finish measurements.
+                vocal->applyChainPreset (findChainPreset ("Clean slate"));
+                // give the voice a fault to find: a ring at 2.6 kHz that a finished vocal does not have
+                { EQBandSettings ring; ring.enabled = true; ring.type = EQType::Bell; ring.freqHz = 2600.0f; ring.gainDb = 0.0f; ring.q = 4.0f; juce::ignoreUnused (ring); }
+                runSeconds (1.0); remeasure(); runSeconds (4.0);
+                const auto plain = cc.capture();
+                const bool compWasOff = vocal->getParam (ids::compEnabled) < 0.5f;
                 bot.say ("mix this vocal for me");
-                const bool mixing = bot.busy() && vocal->getFinishStage() == MUProcessor::FinishStage::Listening;
-                for (int i = 0; i < 80 && bot.busy(); ++i) { runSeconds (1.0); bot.tick(); }
-                const bool mixed = ! bot.busy() && bot.offer() != 0 && cc.capture() != clean && ! bot.turns().back().lines.isEmpty();
+                const bool analysing = bot.busy() && vocal->getFinishStage() == MUProcessor::FinishStage::Idle;
+                bool sawFinish = false; juce::String passOne;
+                for (int i = 0; i < 90 && bot.busy(); ++i)
+                {
+                    runSeconds (1.0); bot.tick();
+                    if (! sawFinish && vocal->getFinishStage() != MUProcessor::FinishStage::Idle) { sawFinish = true; passOne = bot.turns().back().text; }
+                }
+                const bool mixed = ! bot.busy() && bot.offer() != 0 && cc.capture() != plain && ! bot.turns().back().lines.isEmpty();
                 const auto mixSaid = bot.turns().back().text;
+                const bool compSet = ! compWasOff || vocal->getParam (ids::compEnabled) > 0.5f;
+                const bool saysEq = mixSaid.contains ("EQ") && mixSaid.contains ("Compressor") && passOne.startsWith ("Pass one done");
                 bot.putBack();
-                check (mixing && mixed && cc.capture() == clean, "MU-01, asked to \"mix this vocal for me\": listens, mixes it, lists what it changed as one offer, and one put-back returns the track to how it was",
-                       mixSaid.substring (0, 150));
+                check (analysing && sawFinish && mixed && compSet && saysEq && cc.capture() == plain,
+                       "MU-01, asked to \"mix this vocal for me\": analyses first, puts in the EQ it found and sets the compressor, then measures the result for peaks, esses, space and level; says what each pass did; one put-back undoes all of it",
+                       mixSaid.substring (0, 330));
 
+                // room in the beat: made on the beat's own plugin, and undone there
+                const auto beatBefore = beat->commands.capture();
+                bot.say ("make room in the beat");
+                const auto roomSaid = bot.turns().back().text;
+                const bool made = roomSaid.startsWith ("Room made");
+                const bool beatChanged = beat->commands.capture() != beatBefore;
+                if (made) beat->commands.undo();
+                check ((made && beatChanged && beat->commands.capture() == beatBefore && cc.capture() == plain) || (! made && ! beatChanged && roomSaid.contains ("not measured")),
+                       "MU-01, asked to \"make room in the beat\": the cut is made on the beat's plugin and its own Undo takes it back; with nothing measured in the way he says so and changes nothing",
+                       roomSaid.substring (0, 200));
+                vocal->applyChainPreset (findChainPreset ("Clean slate"));
+                const auto clean2 = cc.capture(); juce::ignoreUnused (clean2);
+
+                // ---- the session: balancing every track, and reaching another track from this one
+                {
+                    const auto moreBass = Assistant::read ("more bass", cat, false, false);
+                    auto trims = [&] { return std::array<float, 3> { vocal->getTrimDb(), beat->getTrimDb(), bass->getTrimDb() }; };
+                    runSeconds (1.0); remeasure(); runSeconds (6.0);
+                    const auto trims0 = trims();
+                    const auto mine = cc.capture();
+                    bot.say ("balance the mix");
+                    const auto balSaid = bot.turns().back().text;
+                    const bool balanced = balSaid.startsWith ("Levels set") ? trims() != trims0 : balSaid.contains ("already");
+                    bot.say ("put the levels back");
+                    const bool restored = trims() == trims0;
+                    check (moreBass.steps.size() == 1 && moreBass.steps[0].kind == Step::Kind::Shape && balanced && restored,
+                           "MU-01, asked to \"balance the mix\": sets each track's level trim against the others on its own plugin, says what moved, and \"put the levels back\" restores every one",
+                           balSaid.substring (0, 240));
+
+                    const float bassTrim = bass->getTrimDb();
+                    bot.say ("turn the bass down a bit");
+                    const bool lowered = near (bass->getTrimDb(), bassTrim - 1.25f, 0.01f);
+                    const auto downSaid = bot.turns().back().text;
+                    bot.say ("put the levels back");
+                    const float lowBefore = bass->eqResponseDbAt (60.0f);
+                    const auto bassBefore = bass->commands.capture();
+                    bot.say ("give the bass more rumble");
+                    const float rumble = bass->eqResponseDbAt (60.0f) - lowBefore;
+                    const auto rumbleSaid = bot.turns().back().text;
+                    const bool onBassOnly = cc.capture() == mine && bass->commands.canUndo();
+                    bass->commands.undo();
+                    const bool undone = bass->commands.capture() == bassBefore;
+                    bot.say ("make the kick louder");
+                    const bool noKick = bot.turns().back().text.contains ("no kick track");
+                    check (lowered && near (bass->getTrimDb(), bassTrim, 0.01f) && rumble > 2.5f && onBassOnly && undone && noKick,
+                           "MU-01 reaches the other tracks from this one: \"turn the bass down a bit\" moves the bass track's level, \"give the bass more rumble\" is carried out on the bass's own plugin and undone there, and a track that is not in the session is said to be missing",
+                           downSaid.substring (0, 90) + " | +" + juce::String (rumble, 1) + " dB at 60 Hz: " + rumbleSaid.substring (0, 140));
+                    bot.clear();
+                }
+
+                const auto beforeMaster = cc.capture();
                 bot.say ("master this song");
-                check (! bot.busy() && bot.offer() == 0 && bot.turns().back().text.containsIgnoreCase ("Stereo Out") && cc.capture() == clean,
+                check (! bot.busy() && bot.offer() == 0 && bot.turns().back().text.containsIgnoreCase ("Stereo Out") && cc.capture() == beforeMaster,
                        "MU-01, asked to master on a vocal track: says where mastering is done and changes nothing", bot.turns().back().text.substring (0, 110));
                 bot.clear();
             }

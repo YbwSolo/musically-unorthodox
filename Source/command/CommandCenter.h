@@ -54,6 +54,8 @@ public:
     void discard (int token);                // forget it (going back first if it was being heard)
 
     bool canUndo() const noexcept { return ! undoStack.empty(); }
+    /** drops the undo and redo history without touching any control (the tests start from a known history) */
+    void forgetHistory() { undoStack.clear(); redoStack.clear(); }
     bool canRedo() const noexcept { return ! redoStack.empty(); }
     /** Everything a larger action changed, made into a plan after the fact. Take a snapshot, let the action run
         (a preset loading, analysis fixes being put in), then:

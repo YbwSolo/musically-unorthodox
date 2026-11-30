@@ -37,13 +37,18 @@ struct Step
                       Finish,     // listen to the track and mix it to the measured targets
                       Master,     // listen to the mix on the master and master it
                       Action,     // one of the plugin's own one-press jobs: name is comp.auto, key.find, reverb.fit, tone.fit or eq.reset
-                      Again };    // the last change in feel once more (strength above 0) or partly taken back (below 0)
+                      Again,      // the last change in feel once more (strength above 0) or partly taken back (below 0)
+                      Room,       // make room for this vocal in the tracks that cover it: the cut is made on their plugins
+                      Balance,    // set the level of every track that has the plugin on it, against each other
+                      LevelsBack, // put those levels back as they were
+                      Track };    // about another track in the song ("make the kick louder"): name is which, text is the request
     Kind kind = Kind::Answer;
     juce::var commands;          // Set: a request for the command system
     std::vector<Move> moves;     // Shape
     float strength = 1.0f;       // ApplyFindings: 0.6 gentle, 1 as found, 1.3 firm. Again: how much of the last change.
     juce::String name;           // Sound: the preset's name. Action: its id.
     bool chain = true;           // Sound: a chain preset (true) or a sound from the FX rack (false)
+    juce::String text;           // Track: the request as it was typed, for the plugin on that track to read
 };
 
 struct Reading
@@ -91,7 +96,15 @@ public:
     static juce::StringArray soundNames();
     static juce::StringArray actionNames();
     /** the plugin's own reading of a sentence. catalogue is CommandCenter::catalogue(). */
-    static Reading read (const juce::String& text, const juce::var& catalogue, bool haveFindings, bool haveOffer);
+    static Reading read (const juce::String& text, const juce::var& catalogue, bool haveFindings, bool haveOffer, bool otherTracks = true);
+    /** which role a track word means ("808" is the bass): -1 when the word names no kind of track */
+    static int roleOfTrackWord (const juce::String& word);
+
+    // ---- the session: every track that has the plugin on it
+    juce::String balanceSession();            // sets every track's level against the others; returns what moved
+    juce::String levelsBack();                // the levels as they were before the last change made from here
+    /** a request from another track's plugin about this one: carried out and added to this track's undo */
+    juce::String sayFromElsewhere (const juce::String& text, const juce::String& from);
     /** what the model wrote, checked: unknown steps and shapes are dropped, nothing here touches a control */
     static Reading readModel (const juce::String& json, const juce::StringArray& commandIds);
     static juce::String schema (const juce::StringArray& commandIds);
@@ -102,7 +115,12 @@ private:
     void post (const juce::String& text, bool model = false, const juce::StringArray& lines = {}, int token = 0, int state = 0);
     void offerFrom (const std::vector<float>& before, const juce::String& lead, bool fromModel, const juce::String& ifNothingChanged = {});
     bool loadSound (const Step&, juce::StringArray& did, juce::StringArray& notes);
-    void jobTick();                           // Finish and mastering take a while: this collects them when they are done
+    void jobTick();
+    void mixAfterListening();                 // the middle of a mix pass: the findings go in, then Finish takes over
+    juce::String makeRoom();
+    juce::String onTrack (const Step&);       // a request about another track: its level is moved here, anything else is read there
+    void rememberLevels();
+    std::vector<std::vector<std::pair<int, float>>> levelUndo;     // each track's trim before a change made from here                  // applies the findings about other tracks covering this one                           // Finish and mastering take a while: this collects them when they are done
     void settle (int state);                  // the open offer is kept (2) or put back (3)
     bool shape (const Move&, juce::StringArray& notes);
     void finishListening();
@@ -116,6 +134,8 @@ private:
     bool offerHeard = true;
     bool listening = false, waiting = false;
     bool finishing = false, mastering = false, masterDecided = false;
+    bool mixing = false;                      // a full mix pass: analyse, corrective EQ, compressor, then Finish
+    juce::StringArray mixDid;                 // what the mix pass did, stage by stage, in sentences
     juce::uint32 jobStarted = 0;
     std::vector<float> jobBefore;             // how every control stood before Finish or mastering began
     std::vector<Move> lastMoves;              // the last change in feel, for "more" and "too much"

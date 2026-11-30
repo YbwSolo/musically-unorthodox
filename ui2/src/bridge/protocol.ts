@@ -54,9 +54,15 @@ export interface Frame {
   fg: boolean
 }
 
-export interface EqBand { on: boolean; type: number; f: number; g: number; q: number; dyn: boolean }
-export interface EqState { on: boolean; fs: number; bands: EqBand[]; curve: number[] }
-export interface Spec { pre: number[]; post: number[] }
+/** range: how far a dynamic band may move (dB, 0 for a fixed band); thr: the level it starts moving at */
+export interface EqBand { on: boolean; type: number; f: number; g: number; q: number; dyn: boolean; range?: number; thr?: number }
+/** reach: the curve with every dynamic band at the end of its travel (only sent when there is one) */
+export interface EqState { on: boolean; fs: number; bands: EqBand[]; curve: number[]; reach?: number[] }
+/** dyn: how far each dynamic EQ band is moving right now, in dB */
+/** every track in the song that has the plugin on it */
+export interface SessionTrack { slot: number; name: string; role: string; master: boolean; lufs: number; trim: number; playing: boolean; me: boolean }
+export interface Session { tracks: SessionTrack[] }
+export interface Spec { pre: number[]; post: number[]; dyn?: number[] }
 
 export interface SlowState {
   role: string
@@ -150,6 +156,7 @@ export type Call =
   | { op: 'command'; action: 'list' | 'plan' | 'preview' | 'apply' | 'discard' | 'undo' | 'redo' | 'status'; ref?: number; token?: number; on?: boolean; commands?: CommandRequest[] }
   | { op: 'view'; page: PageId }
   | { op: 'action'; name: 'comp.auto' | 'key.find' | 'reverb.fit' | 'tone.fit' | 'eq.reset'; ref?: number }
+  | { op: 'session'; action: 'list' | 'balance' | 'back' | 'trim'; slot?: number; db?: number }
   | { op: 'presets'; action: 'list' | 'apply' | 'save' | 'delete' | 'rename'; ref?: number; kind?: 'chain' | 'sound' | 'tool' | 'mine'; index?: number; scope?: string; name?: string; to?: string; replace?: boolean }
   | { op: 'assistant'; action: 'say' | 'keep' | 'putBack' | 'compare' | 'clear' | 'status' | 'context'; text?: string; on?: boolean }
   | ({ op: 'practice'; action: 'open' | 'close' | 'example' | 'capture' | 'play' | 'set' | 'picture'; ref?: number; name?: string; ring?: number; on?: boolean; picture?: boolean } & Partial<BoothSettings>)
@@ -168,6 +175,7 @@ export interface EngineEvents {
   'mu:command': CommandAnswer
   'mu:dyn': Dyn
   'mu:presets': PresetsAnswer
+  'mu:session': Session
   'mu:note': { name: string; text: string; ref?: number }
   'mu:assistant': Talk
   'mu:practice': Practice

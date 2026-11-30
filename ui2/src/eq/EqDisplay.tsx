@@ -43,7 +43,7 @@ export function EqDisplay() {
     })
     return best
   }
-  const describe = (b: EqBand, i: number) => `Band ${i + 1}  ${hzText(b.f)}  ${CUT_TYPES.has(b.type) ? '' : (b.g >= 0 ? '+' : '') + b.g.toFixed(1) + ' dB  '}Q ${b.q.toFixed(2)}${b.on ? '' : '  (off)'}`
+  const describe = (b: EqBand, i: number) => `Band ${i + 1}  ${hzText(b.f)}  ${CUT_TYPES.has(b.type) ? '' : (b.g >= 0 ? '+' : '') + b.g.toFixed(1) + ' dB  '}Q ${b.q.toFixed(2)}${b.dyn && b.range ? `  dynamic, up to ${b.range > 0 ? '+' : ''}${b.range.toFixed(1)} dB` : ''}${b.on ? '' : '  (off)'}`
 
   useTicker(() => {
     const c = canvas.current
@@ -75,7 +75,8 @@ export function EqDisplay() {
     // the sound itself: before the chain as a faint shape, after it as a yellow line
     const spec = engine.spec
     const specY = (db: number) => h - ((Math.max(-90, Math.min(-6, db)) + 90) / 84) * h
-    if (spec && performance.now() - engine.frameAt < 800) {
+    const live = performance.now() - engine.frameAt < 800
+    if (spec && live) {
       const n = spec.pre.length
       g.beginPath(); g.moveTo(0, h)
       for (let i = 0; i < n; i++) g.lineTo((i / (n - 1)) * w, specY(spec.pre[i]))
@@ -97,6 +98,19 @@ export function EqDisplay() {
     g.lineTo(w, zero); g.lineTo(0, zero); g.closePath()
     g.fillStyle = state.on ? 'rgba(251,242,13,0.10)' : 'rgba(255,255,255,0.03)'; g.fill()
 
+    // Dynamic bands have no fixed gain, so the white curve alone shows them as flat. The dashed line is where the
+    // EQ goes when every dynamic band is working fully, and the shading between the two is their travel.
+    if (state.reach && state.on) {
+      const yAt = (v: number) => yOf(Math.max(-RANGE_DB - 4, Math.min(RANGE_DB + 4, v)), h)
+      g.beginPath()
+      for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * w; if (i === 0) g.moveTo(x, yAt(state.curve[i])); else g.lineTo(x, yAt(state.curve[i])) }
+      for (let i = n - 1; i >= 0; i--) g.lineTo((i / (n - 1)) * w, yAt(state.reach[i]))
+      g.closePath(); g.fillStyle = 'rgba(251,242,13,0.16)'; g.fill()
+      g.beginPath()
+      for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * w, y = yAt(state.reach[i]); if (i === 0) g.moveTo(x, y); else g.lineTo(x, y) }
+      g.strokeStyle = 'rgba(251,242,13,0.9)'; g.lineWidth = 1.5 * unit; g.setLineDash([5 * unit, 4 * unit]); g.stroke(); g.setLineDash([])
+    }
+
     // one point for each band
     g.font = `600 ${10.5 * unit}px Inter, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'
     state.bands.forEach((b, i) => {
@@ -104,6 +118,15 @@ export function EqDisplay() {
       const x = xOf(held ? drag.current!.hz : b.f, w)
       const y = yOf(CUT_TYPES.has(b.type) ? 0 : held ? drag.current!.db : b.g, h)
       const r = (held || hover.current === i ? 11 : 9) * unit
+      if (b.on && b.dyn && b.range && !CUT_TYPES.has(b.type)) {
+        // a dynamic band: a stem down to the end of its travel, and a marker riding it as the band moves
+        const end = yOf(b.g + b.range, h)
+        g.strokeStyle = 'rgba(251,242,13,0.75)'; g.lineWidth = 2 * unit
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x, end); g.stroke()
+        g.beginPath(); g.moveTo(x - 5 * unit, end); g.lineTo(x + 5 * unit, end); g.stroke()
+        const moving = live ? (engine.spec?.dyn?.[i] ?? 0) : 0
+        if (Math.abs(moving) > 0.05) { g.beginPath(); g.arc(x, yOf(b.g + moving, h), 4.5 * unit, 0, Math.PI * 2); g.fillStyle = '#ffffff'; g.fill() }
+      }
       g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2)
       if (b.on) { g.fillStyle = '#fbf20d'; g.shadowColor = '#fbf20d'; g.shadowBlur = held ? 16 : 8; g.fill(); g.shadowBlur = 0; g.fillStyle = '#0a0a0a' }
       else { g.strokeStyle = 'rgba(255,255,255,0.38)'; g.lineWidth = 1.4 * unit; g.stroke(); g.fillStyle = 'rgba(255,255,255,0.5)' }
@@ -192,7 +215,7 @@ export function EqDisplay() {
       />
       <div className="display-caption">
         <span className="display-title">EQ</span>
-        <span className="display-read">{readout || (eq ? `${eq.bands.filter((b) => b.on).length} of 8 bands on${eq.on ? '' : '  (EQ is off)'}` : 'Waiting for the engine')}</span>
+        <span className="display-read">{readout || (eq ? `${eq.bands.filter((b) => b.on).length} of 8 bands on${eq.bands.some((b) => b.on && b.dyn) ? `, ${eq.bands.filter((b) => b.on && b.dyn).length} dynamic (dashed: where they reach)` : ''}${eq.on ? '' : '  (EQ is off)'}` : 'Waiting for the engine')}</span>
       </div>
     </div>
   )

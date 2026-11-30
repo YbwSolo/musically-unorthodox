@@ -413,3 +413,28 @@ button { font: inherit; color: inherit; }
 .rail-course { font-family: 'Anton', sans-serif; font-size: 0.95rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--yellow); opacity: 0.8; padding: 0.5rem 0.2rem 0.1rem; }
 .rail-course:first-child { padding-top: 0; }
 .page-learn .rail-key { padding: 0.5rem 0.8rem; font-size: 1.02rem; }
+
+/* ------------------------------------------------------------------ build 15: the session on the Overview page */
+.overview-top { position: relative; min-height: 0; display: grid; }
+.overview-top > .display { min-height: 0; }
+.overview-switch { position: absolute; right: 1.3rem; top: 1.05rem; z-index: 2; }
+.overview-switch button { padding: 0.3rem 0.75rem; font-size: 0.95rem; }
+.session { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 0.6rem; padding: 3.9rem 1.1rem 0.9rem; }
+.session::before { content: ''; position: absolute; inset: 0.6rem; border-radius: 0.4rem; pointer-events: none;
+  background: linear-gradient(180deg, #0a0b0a, #050605); box-shadow: inset 0 0 0 0.1rem #000, inset 0 0.4rem 1.4rem rgba(0,0,0,0.9); }
+.session > :not(.display-caption) { position: relative; }
+.session-caption { pointer-events: none; }
+.session-strips { display: flex; gap: 0.6rem; min-height: 0; overflow-x: auto; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; padding: 0 0.4rem; }
+.ses-ch { flex: 0 0 8.2rem; display: grid; grid-template-rows: auto auto minmax(3rem, 1fr) auto auto; justify-items: center; gap: 0.3rem; padding: 0.5rem 0.4rem; border-radius: 0.5rem;
+  background: linear-gradient(180deg, #26262a, #131315); box-shadow: inset 0 0.1rem 0 rgba(255,255,255,0.08), 0 0.15rem 0.3rem rgba(0,0,0,0.6); min-height: 0; }
+.ses-ch[data-me] { box-shadow: inset 0 0 0 0.12rem var(--yellow), 0 0 0.9rem rgba(251,242,13,0.22); }
+.ses-ch .legend { font-size: 0.82rem; white-space: nowrap; overflow: hidden; max-width: 100%; text-overflow: ellipsis; }
+.ses-name { font-size: 0.9rem; color: #e8e8e0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ses-meter { width: 1.5rem; min-height: 0; height: 100%; border-radius: 0.2rem; background: #0a0a06; box-shadow: inset 0 0.1rem 0.3rem #000; display: flex; align-items: flex-end; overflow: hidden; }
+.ses-meter i { display: block; width: 100%; height: calc(var(--n) * 100%); background: repeating-linear-gradient(0deg, var(--yellow) 0 0.32rem, #0a0a06 0.32rem 0.45rem); transition: height 0.45s linear; }
+.ses-ch .lcd-small { min-width: 4.2rem; font-size: 0.92rem; padding: 0.1rem 0.3rem; }
+.ses-trim { display: flex; align-items: center; gap: 0.25rem; font-size: 0.86rem; color: var(--yellow); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ses-trim button { width: 1.5rem; height: 1.5rem; border-radius: 0.3rem; border: 0.08rem solid #000; background: linear-gradient(180deg, #333337, #17171a); color: #e8e8e0; font-weight: 700; cursor: pointer; }
+.session-empty { align-self: center; margin: 0 0.6rem; max-width: 38rem; font-size: 1.05rem; line-height: 1.4; color: #b9b24a; }
+.session-foot { display: flex; align-items: center; gap: 0.7rem; padding: 0 0.4rem; min-width: 0; }
+.session-said { font-size: 0.98rem; color: #b3b3aa; min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }

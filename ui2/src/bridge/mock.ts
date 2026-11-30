@@ -29,6 +29,11 @@ export function createMockBackend(mode: string): Backend {
   const values = new Map<string, number>()            // real units
   const float = (id: string, name: string, min: number, max: number, def: number, unit = '') => { meta.set(id, { name, unit, min, max, def, defN: (def - min) / (max - min), kind: 'float' }); values.set(id, def) }
   const bool = (id: string, name: string, def: number) => { meta.set(id, { name, unit: '', min: 0, max: 1, def, defN: def, kind: 'bool' }); values.set(id, def) }
+  // ?session=1 puts four tracks in the pretend session and one dynamic band in the EQ, for looking at those designs
+  const showcase = new URLSearchParams(window.location.search).has('session')
+  const allTracks = [{ slot: 0, name: 'Lead vocal 1', role: 'Lead vocal', master: false, lufs: -17, trim: 0, playing: true, me: true }, { slot: 1, name: 'Beat 96BPM', role: 'Beat (2-track)', master: false, lufs: -13, trim: 0, playing: true, me: false },
+                      { slot: 2, name: 'Kick', role: 'Kick', master: false, lufs: -19, trim: 0, playing: true, me: false }, { slot: 3, name: '808', role: 'Bass / 808', master: false, lufs: -15, trim: 0, playing: true, me: false }]
+  const mockTracks = showcase ? allTracks : allTracks.slice(0, 1)
   const defaults = [[80, 0], [200, -2.5], [450, 0], [900, 1.5], [2500, 0], [4200, 3], [8000, 0], [12000, 2]]
   defaults.forEach(([f, g], b) => {
     bool(`eqB${b}On`, `Band ${b + 1}`, g !== 0 ? 1 : 0)
@@ -58,10 +63,11 @@ export function createMockBackend(mode: string): Backend {
     const m = meta.get(id)!, v = values.get(id)!
     return [v, norm(id), m.kind === 'bool' ? (v > 0.5 ? 'On' : 'Off') : m.kind === 'choice' ? m.choices![Math.round(v)] : `${v.toFixed(Math.abs(v) >= 100 ? 0 : 1)}${m.unit ? ' ' + m.unit : ''}`]
   }
-  const bands = (): EqBand[] => defaults.map((_, b) => ({ on: values.get(`eqB${b}On`)! > 0.5, type: 2, f: values.get(`eqB${b}Freq`)!, g: values.get(`eqB${b}Gain`)!, q: values.get(`eqB${b}Q`)!, dyn: false }))
+  const bands = (): EqBand[] => defaults.map((_, b) => ({ on: values.get(`eqB${b}On`)! > 0.5, type: 2, f: values.get(`eqB${b}Freq`)!, g: showcase && b === 1 ? 0 : values.get(`eqB${b}Gain`)!, q: values.get(`eqB${b}Q`)!, dyn: showcase && b === 1, range: showcase && b === 1 ? -5 : 0, thr: -30 }))
   const eqState = (): EqState => {
     const bs = bands()
-    return { on: values.get('eqEnabled')! > 0.5, fs: 48000, bands: bs, curve: Array.from({ length: N }, (_, i) => bs.reduce((s, b) => s + (b.on ? peakDb(b, hzAt(i), 48000) : 0), 0)) }
+    const at = (full: boolean) => Array.from({ length: N }, (_, i) => bs.reduce((s, b) => s + (b.on ? peakDb(full && b.dyn ? { ...b, g: b.g + (b.range ?? 0) } : b, hzAt(i), 48000) : 0), 0))
+    return { on: values.get('eqEnabled')! > 0.5, fs: 48000, bands: bs, curve: at(false), ...(bs.some((b) => b.on && b.dyn) ? { reach: at(true) } : {}) }
   }
 
   // A small stand-in for the plugin's command system, with the same rules: only listed commands and settings,
@@ -240,7 +246,7 @@ export function createMockBackend(mode: string): Backend {
     const curve = eqState().curve
     const shape = (i: number, wob: number) => (playing ? -34 - i * 0.28 + 9 * Math.sin(i * 0.21 + secs * wob) * Math.exp(-i / 70) + 4 * Math.sin(i * 0.9 + secs * 5) : -120)
     const pre = Array.from({ length: N }, (_, i) => shape(i, 2.2))
-    send('mu:spec', { pre, post: pre.map((v, i) => v + (playing ? curve[i] : 0)) })
+    send('mu:spec', { pre, post: pre.map((v, i) => v + (playing ? curve[i] : 0)), dyn: [0, showcase && playing ? -2.5 - 2 * Math.sin(performance.now() / 300) : 0, 0, 0, 0, 0, 0, 0] })
   }, 66)
 
   const call = (c: Call) => {
@@ -265,10 +271,17 @@ export function createMockBackend(mode: string): Backend {
       case 'option': hello.options = { ...hello.options, [c.key]: c.value }; break
       case 'stats': (window as unknown as { __muStats?: unknown }).__muStats = c.data; break
       case 'command': send('mu:command', commandAnswer(c)); sync(); break
-      case 'view': page = c.page; if (page !== 'learn') boothPlaying = false; break
+      case 'view': page = c.page; if (page !== 'learn') boothPlaying = false; if (page === 'overview') send('mu:session', { tracks: mockTracks.map((t) => ({ ...t, playing: mode !== 'silent', lufs: t.lufs + t.trim })) }); break
       case 'action': {
         if (c.name === 'comp.auto') { const steps: Step[] = [{ id: 'compRatio', from: values.get('compRatio')!, to: 3 }, { id: 'compThreshold', from: values.get('compThreshold')!, to: -24 }]; put(steps, true); kept.push({ steps, summary: ['Compressor set for this track'] }); undone.length = 0; sync() }
         send('mu:note', { name: c.name, text: c.name === 'comp.auto' ? 'Set for lead vocal: Vocal, 3.0:1, threshold -24.0 dB.' : 'Done.' })
+        break
+      }
+      case 'session': {
+        if (c.action === 'balance') { mockTracks.forEach((t, i) => { t.trim = [0, -2.5, 1.5, -1][i] }); send('mu:note', { name: 'session', text: 'Levels set across 4 tracks, each on its own plugin\'s Level trim: Beat -2.5 dB; Kick +1.5 dB; 808 -1.0 dB.' }) }
+        else if (c.action === 'back') { mockTracks.forEach((t) => { t.trim = 0 }); send('mu:note', { name: 'session', text: 'Levels put back on 3 tracks.' }) }
+        else if (c.action === 'trim') { const t = mockTracks.find((x) => x.slot === c.slot); if (t) t.trim = c.db ?? 0 }
+        send('mu:session', { tracks: mockTracks.map((t) => ({ ...t, playing: mode !== 'silent', lufs: t.lufs + t.trim })) })
         break
       }
       case 'presets': {
