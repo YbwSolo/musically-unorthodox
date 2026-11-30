@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { engine, useNote, useParam } from '../bridge/engine'
 import { Control } from '../hw/Control'
 import { Module } from '../hw/Module'
+import { ToolScope } from '../hw/Scope'
 import { CLASSIC_ONLY, type Group, type Tool } from './spec'
 
 // Sixteen parameters shown as a row of bars (a drawn curve, a step pattern). Dragging across them sets each
@@ -28,7 +29,7 @@ function Bars({ ids }: { ids: string[] }) {
   )
 }
 
-function Groups({ groups, size }: { groups: Group[]; size: 'md' | 'sm' }) {
+function Groups({ groups, size }: { groups: Group[]; size: 'lg' | 'md' | 'sm' }) {
   return (
     <>
       {groups.map((g, i) => (
@@ -40,6 +41,15 @@ function Groups({ groups, size }: { groups: Group[]; size: 'md' | 'sm' }) {
     </>
   )
 }
+
+// The tool's display: the sound that is playing with the tool's own settings drawn over it.
+function Display({ tool }: { tool: Tool }) {
+  const { value } = useParam(tool.power ?? '')
+  const on = tool.power ? (value?.[0] ?? 0) > 0.5 : true
+  return <ToolScope scope={tool.scope ?? { kind: 'spectrum' }} on={on} name={tool.title} />
+}
+
+const count = (t: Tool) => t.groups.reduce((n, g) => n + (g.bars ? 6 : g.ids.length), 0)
 
 function Lamp({ id }: { id?: string }) {
   const { value } = useParam(id ?? '')
@@ -64,6 +74,7 @@ export function ModulesPage({ page, tools }: { page: string; tools: Tool[] }) {
           {tools.map((t) => (
             <Module key={t.id} title={t.title} power={t.power} tools={action(t)} className={t.groups.length > 2 ? 'module-wide' : ''}>
               <p className="module-about">{t.about}</p>
+              {tools.length === 1 && <Display tool={t} />}
               <Groups groups={t.groups} size="sm" />
             </Module>
           ))}
@@ -81,7 +92,10 @@ export function ModulesPage({ page, tools }: { page: string; tools: Tool[] }) {
       </nav>
       <Module key={t.id} title={t.title} power={t.power} tools={action(t)} className="module-stage">
         <p className="module-about">{t.about}</p>
-        <Groups groups={t.groups} size={t.groups.length > 3 ? 'sm' : 'md'} />
+        <Display tool={t} />
+        <div className="stage-controls" data-fill={count(t) <= 6 || undefined}>
+          <Groups groups={t.groups} size={count(t) <= 3 ? 'lg' : t.groups.length > 3 || count(t) > 14 ? 'sm' : 'md'} />
+        </div>
       </Module>
       {foot}
     </div>

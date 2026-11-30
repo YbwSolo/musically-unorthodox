@@ -606,6 +606,17 @@ void MUProcessor::pumpAnalysis()
     preSpectrum.pump();
 }
 
+// A preset that was loaded before enough of the track had been heard is fitted once it has been.
+void MUProcessor::lateFitTick()
+{
+    if (! fitPending || inputProbe.getHeardSeconds() < kFitHeardSeconds + 1.0f) return;
+    fitPending = false;
+    if (std::abs (getParam (ids::compThreshold) - fitPendingMark) > 0.05f) return;      // not if the thresholds have been set by hand since
+    juce::String note;
+    fitThresholds (fitPendingRole, note);
+    fitNote = "Now that the track has played, the preset's thresholds are fitted to it (" + juce::String (inputProbe.getVoiceLevel(), 1) + " LUFS).";
+}
+
 void MUProcessor::timerCallback()
 {
     loudness.readIntegrated();
@@ -616,6 +627,8 @@ void MUProcessor::timerCallback()
     noteEqForMeasurement();
     updateLatency();
     lufsHistory.push (loudness.getShortTerm());
+
+    lateFitTick();
 
     RoleFeatures f;
     f.valid = spectrum.hasLongTerm() && loudness.isActive();
@@ -786,6 +799,9 @@ void MUProcessor::moveTrimAfterChain()
 
 float MUProcessor::toolLevel() const
 {
+    // once a few seconds of the performance have been heard: the level of the last four seconds that had sound in
+    // them, which holds through pauses and with the song stopped. Before that, the last three seconds as they are.
+    if (inputProbe.getHeardSeconds() >= kFitHeardSeconds) return inputProbe.getVoiceLevel();
     const float in = inputProbe.getLevel();
     return in > -70.0f ? in : loudness.getShortTerm() - faderDb();
 }
@@ -1700,9 +1716,16 @@ juce::String MUProcessor::autoCompressor()
 // gain reduction it was designed for whatever level the track was recorded at.
 void MUProcessor::fitThresholds (Role presetRole, juce::String& note)
 {
-    if (loudness.getShortTerm() <= -60.0f)
+    // A preset loaded before the track has played, or on its first quiet word, cannot know the level yet. It used
+    // to be left with thresholds that did not fit (far too much compression, or hardly any). Now it is fitted with
+    // whatever has been heard, and fitted again by itself once five seconds of the performance have gone by.
+    const bool heardEnough = inputProbe.getHeardSeconds() >= kFitHeardSeconds;
+    fitPending = ! heardEnough;
+    fitPendingRole = presetRole;
+    if (! heardEnough && loudness.getShortTerm() <= -60.0f && inputProbe.getLevel() <= -70.0f)
     {
-        if (getParam (ids::compEnabled) > 0.5f) note = " Play the track and load the preset again to fit its thresholds to your level.";
+        if (getParam (ids::compEnabled) > 0.5f) note = " Its thresholds will be fitted to your level by themselves once the track has played for a few seconds.";
+        fitPendingMark = getParam (ids::compThreshold);
         return;
     }
     // the level the tools themselves hear: the track as it comes in, before any of them has touched it
@@ -1739,7 +1762,9 @@ void MUProcessor::fitThresholds (Role presetRole, juce::String& note)
             const float bandLevel = spectrum.hasLongTerm() ? spectrum.longTermBandDbAt (getParam (ids::eqBandFreq (b))) - post : level - 12.0f;
             setParam (ids::eqBandThr (b), juce::jlimit (-60.0f, 0.0f, bandLevel + 3.0f));
         }
-    note = " Thresholds fitted to this track (" + juce::String (level, 1) + " LUFS).";
+    note = heardEnough ? " Thresholds fitted to this track (" + juce::String (level, 1) + " LUFS)."
+                       : " Thresholds fitted to what has been heard so far (" + juce::String (level, 1) + " LUFS); they will be fitted again by themselves when more of the track has played.";
+    fitPendingMark = getParam (ids::compThreshold);
 }
 
 juce::String MUProcessor::applyChainPreset (int index)

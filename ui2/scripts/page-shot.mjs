@@ -20,7 +20,9 @@ const server = createServer((req, res) => {
 await new Promise((r) => server.listen(0, '127.0.0.1', r))
 const base = `http://127.0.0.1:${server.address().port}`
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-const pages = (process.argv[2] ?? 'Overview,EQ,Dynamics,Tone,Tune,FX,Master,Presets,Learn,Setup').split(',')
+// "Tone:Saturation+Stereo,FX:Delay+Reverb" also takes a picture of each named tool on a page with a rail
+const toolsOf = {}
+const pages = (process.argv[2] ?? 'Overview,EQ,Dynamics,Tone,Tune,FX,Master,Presets,Learn,Setup').split(',').map((p) => { const [name, tools] = p.split(':'); if (tools) toolsOf[name] = tools.split('+'); return name })
 const scale = Number(process.argv[3] ?? 1)
 const robot = process.argv[4] !== 'norobot'
 
@@ -40,5 +42,12 @@ for (const name of pages) {
   if (name === 'Learn') { await page.$$eval('.play-key', (b) => b[0]?.click()); await sleep(900) }
   await page.screenshot({ path: join(out, `page-${name.toLowerCase()}.png`) })
   console.log('shot', name)
+  // pages with a rail: also each tool named after the page, as Page:Tool,Tool
+  for (const tool of (toolsOf[name] ?? [])) {
+    await page.$$eval('.rail-key', (keys, n) => keys.find((k) => k.textContent === n)?.click(), tool)
+    await sleep(900)
+    await page.screenshot({ path: join(out, `page-${name.toLowerCase()}-${tool.toLowerCase().replace(/[^a-z]+/g, '-')}.png`) })
+    console.log('shot', name, tool)
+  }
 }
 await browser.close(); server.close()

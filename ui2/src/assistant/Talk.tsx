@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { engine, useTalk } from '../bridge/engine'
 
-const STARTERS = ['Analyse my vocal', 'Make it a bit warmer', 'Less reverb', 'Undo']
+const STARTERS = ['Mix this vocal for me', 'Analyse my vocal', 'Make it brighter', 'More presence', 'Warmer', 'Less reverb', 'Give me a drill vocal', 'Make it sound like a telephone']
+// what is one press away under the conversation: the usual next thing to say
+const AFTER_OFFER = ['More', 'Too much', 'Brighter', 'Warmer', 'More presence', 'Less reverb']
+const ANY_TIME = ['Mix this vocal for me', 'Analyse my vocal', 'Brighter', 'Warmer', 'More presence', 'Louder', 'Undo']
 
 // Talking to MU-01. One line is always there under his window; it opens into the whole conversation.
 // What is typed goes to the plugin, where it is read (by the plugin itself, or by the language model on this
@@ -52,6 +55,11 @@ export function Talk({ open, onOpen }: { open: boolean; onOpen: (open: boolean) 
           ))}
           {talk?.busy === 'listening' && <div className="turn turn-mu turn-busy"><p>Listening</p><i className="listen-bar" style={{ ['--n' as string]: talk.listened }} /></div>}
           {talk?.busy === 'thinking' && <div className="turn turn-mu turn-busy"><p>Thinking it over</p></div>}
+        </div>
+      )}
+      {open && turns.length > 0 && !talk?.busy && (
+        <div className="ask-chips" aria-label="Quick asks">
+          {(talk?.offer ? AFTER_OFFER : ANY_TIME).map((s, i) => <button key={s} className={i === 0 ? 'chip chip-strong' : 'chip'} onClick={() => send(s)}>{s}</button>)}
         </div>
       )}
       {!open && last && <button className="lcd talk-last" onClick={() => onOpen(true)} title="Open the conversation">{last.text}</button>}

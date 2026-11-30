@@ -32,11 +32,18 @@ struct Move
 
 struct Step
 {
-    enum class Kind { Set, Shape, Analyse, ApplyFindings, Keep, PutBack, Undo, Redo, Answer };
+    enum class Kind { Set, Shape, Analyse, ApplyFindings, Keep, PutBack, Undo, Redo, Answer,
+                      Sound,      // load a complete chain or sound that was asked for by description ("drill vocal", "telephone")
+                      Finish,     // listen to the track and mix it to the measured targets
+                      Master,     // listen to the mix on the master and master it
+                      Action,     // one of the plugin's own one-press jobs: name is comp.auto, key.find, reverb.fit, tone.fit or eq.reset
+                      Again };    // the last change in feel once more (strength above 0) or partly taken back (below 0)
     Kind kind = Kind::Answer;
     juce::var commands;          // Set: a request for the command system
     std::vector<Move> moves;     // Shape
-    float strength = 1.0f;       // ApplyFindings: 0.6 gentle, 1 as found, 1.3 firm
+    float strength = 1.0f;       // ApplyFindings: 0.6 gentle, 1 as found, 1.3 firm. Again: how much of the last change.
+    juce::String name;           // Sound: the preset's name. Action: its id.
+    bool chain = true;           // Sound: a chain preset (true) or a sound from the FX rack (false)
 };
 
 struct Reading
@@ -74,12 +81,15 @@ public:
     juce::var state() const;                  // the conversation, for the page
     int version() const noexcept { return changed; }
     const std::vector<Turn>& turns() const noexcept { return talk; }
-    bool busy() const noexcept { return waiting || listening; }
+    bool busy() const noexcept { return waiting || listening || finishing || mastering; }
     int offer() const noexcept { return offerToken; }
     bool hasFindings() const noexcept { return ! findings.empty(); }
 
     // ---- pure, covered by the tests
     static juce::StringArray shapeNames();
+    /** the sounds that can be asked for by description, as "chain:Name" or "sound:Name" */
+    static juce::StringArray soundNames();
+    static juce::StringArray actionNames();
     /** the plugin's own reading of a sentence. catalogue is CommandCenter::catalogue(). */
     static Reading read (const juce::String& text, const juce::var& catalogue, bool haveFindings, bool haveOffer);
     /** what the model wrote, checked: unknown steps and shapes are dropped, nothing here touches a control */
@@ -90,7 +100,9 @@ public:
 private:
     void run (const Reading&, bool fromModel);
     void post (const juce::String& text, bool model = false, const juce::StringArray& lines = {}, int token = 0, int state = 0);
-    void offerFrom (const std::vector<float>& before, const juce::String& lead, bool fromModel);
+    void offerFrom (const std::vector<float>& before, const juce::String& lead, bool fromModel, const juce::String& ifNothingChanged = {});
+    bool loadSound (const Step&, juce::StringArray& did, juce::StringArray& notes);
+    void jobTick();                           // Finish and mastering take a while: this collects them when they are done
     void settle (int state);                  // the open offer is kept (2) or put back (3)
     bool shape (const Move&, juce::StringArray& notes);
     void finishListening();
@@ -103,6 +115,10 @@ private:
     int offerToken = 0;
     bool offerHeard = true;
     bool listening = false, waiting = false;
+    bool finishing = false, mastering = false, masterDecided = false;
+    juce::uint32 jobStarted = 0;
+    std::vector<float> jobBefore;             // how every control stood before Finish or mastering began
+    std::vector<Move> lastMoves;              // the last change in feel, for "more" and "too much"
     juce::uint32 listenStarted = 0, askedAt = 0;
     int askedAnswerId = 0;
     juce::String askedText, context;

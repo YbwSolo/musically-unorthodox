@@ -64,6 +64,7 @@ int main (int argc, char** argv)
             }
             head.seconds += (double) block / fs;
             proc.pumpAnalysis();
+            proc.lateFitTick();
             if ((at / block) % 10 == 0) juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
         }
         juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
@@ -105,6 +106,7 @@ int main (int argc, char** argv)
     o->setProperty ("comp_reduction_max_db", compMax);
     o->setProperty ("deess_reduction_avg_db", blocks > 0 ? essSum / blocks : 0.0);
     o->setProperty ("gate_reduction_avg_db", blocks > 0 ? gateSum / blocks : 0.0);
+    o->setProperty ("fit_pending", proc.isFitPending());
     o->setProperty ("comp_threshold", proc.getParam (ids::compThreshold));
     o->setProperty ("deess_threshold", proc.getParam (ids::dsThreshold));
     o->setProperty ("gate_threshold", proc.getParam (ids::gateThreshold));

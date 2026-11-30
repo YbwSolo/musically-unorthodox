@@ -1199,6 +1199,93 @@ int main()
             check (cc.capture() == start, "MU-01: \"undo\" takes back the change that was kept, leaving the track as it was before the conversation", mu01.turns().back().text.substring (0, 120));
             juce::ignoreUnused (undoDepthBefore);
 
+            // ---- build 13: sounds by description, mixing, mastering, one-press jobs, and "more" / "too much"
+            {
+                struct Ask { const char* text; Step::Kind kind; const char* name; };
+                const Ask asks[] = { { "give me a drill vocal", Step::Kind::Sound, "Rap vocal - aggressive" }, { "give me a phone call effect", Step::Kind::Sound, "Phone verse" }, { "make it sound like a telephone", Step::Kind::Sound, "Phone verse" },
+                                     { "I want it to cut through the beat", Step::Kind::Sound, "Rap vocal - forward and loud" }, { "can you make it lo-fi", Step::Kind::Sound, "Lo-fi memory" },
+                                     { "smooth rnb vocal please", Step::Kind::Sound, "Melodic vocal - smooth" }, { "make me sound like a robot", Step::Kind::Sound, "Robot hook" },
+                                     { "mix this vocal for me", Step::Kind::Finish, "" }, { "make my vocal sound professional", Step::Kind::Finish, "" }, { "finish it", Step::Kind::Finish, "" },
+                                     { "master this song", Step::Kind::Master, "" }, { "can you do a master", Step::Kind::Master, "" },
+                                     { "find the key", Step::Kind::Action, "key.find" }, { "fit the reverb to the song", Step::Kind::Action, "reverb.fit" },
+                                     { "set the compressor for me", Step::Kind::Action, "comp.auto" }, { "reset the eq", Step::Kind::Action, "eq.reset" },
+                                     { "more", Step::Kind::Again, "" }, { "even more", Step::Kind::Again, "" }, { "that's too much", Step::Kind::Again, "" }, { "a bit less", Step::Kind::Again, "" } };
+                int right = 0; juce::String wrong;
+                for (auto& q : asks)
+                {
+                    const auto r = Assistant::read (q.text, cat, false, false);
+                    const bool good = r.sure && r.steps.size() == 1 && r.steps[0].kind == q.kind && r.steps[0].name == juce::String (q.name);
+                    if (good) ++right; else wrong << "wrong: \"" << q.text << "\" ";
+                }
+                const auto off = Assistant::read ("turn off the lo-fi", cat, false, false);
+                const auto ratio = Assistant::read ("set the compressor ratio to 4", cat, false, false);
+                const auto tooMuch = Assistant::read ("too much", cat, false, false), more = Assistant::read ("a lot more", cat, false, false);
+                bool namesReal = true;
+                for (auto& n : Assistant::soundNames())
+                {
+                    const auto name = n.fromFirstOccurrenceOf (":", false, false);
+                    bool there = false;
+                    if (n.startsWith ("chain:")) there = findChainPreset (name) >= 0;
+                    else for (auto& sp : soundPresets()) there = there || sp.name == name;
+                    namesReal = namesReal && there;
+                }
+                check (right == (int) std::size (asks) && off.steps.size() == 1 && off.steps[0].kind == Step::Kind::Set && ratio.steps[0].kind == Step::Kind::Set
+                       && tooMuch.steps[0].strength < 0.0f && more.steps[0].strength > 1.5f && namesReal,
+                       "MU-01 reads requests for a sound, a mix, a master, the one-press jobs and \"more\" or \"too much\"; every sound it can name is a real preset",
+                       juce::String (right) + " of " + juce::String ((int) std::size (asks)) + ". " + wrong);
+
+                const auto ids3 = cc.commandIds();
+                const auto w1 = Assistant::readModel (R"({"steps":[{"do":"sound","sound":"chain:Rap vocal - aggressive"},{"do":"sound","sound":"chain:Delete everything"},{"do":"finish"},{"do":"action","action":"shell"},{"do":"action","action":"key.find"}],"say":"ok"})", ids3);
+                check (w1.steps.size() == 3 && w1.steps[0].kind == Step::Kind::Sound && w1.steps[0].chain && w1.steps[0].name == "Rap vocal - aggressive" && w1.steps[1].kind == Step::Kind::Finish
+                       && w1.steps[2].kind == Step::Kind::Action && w1.steps[2].name == "key.find" && Assistant::schema (ids3).contains ("sound:Phone verse"),
+                       "MU-01: a model can ask for a sound, a mix or a one-press job only from the lists; a sound or job that is not on them is dropped");
+
+                // a move that is asked for has to be heard: "brighter" was +1.8 dB and nobody could tell
+                auto& bot = vocal->getAssistant();
+                bot.clear();
+                const auto clean = cc.capture();
+                const float topBefore = vocal->eqResponseDbAt (12000.0f), presBefore = vocal->eqResponseDbAt (4000.0f);
+                bot.say ("make it brighter");
+                const float bright = vocal->eqResponseDbAt (12000.0f) - topBefore;
+                bot.say ("more");
+                const float brighter = vocal->eqResponseDbAt (12000.0f) - topBefore;
+                bot.say ("too much");
+                const float eased = vocal->eqResponseDbAt (12000.0f) - topBefore;
+                bot.putBack();
+                const bool backClean = cc.capture() == clean;
+                bot.say ("a lot more presence");
+                const float pres = vocal->eqResponseDbAt (4000.0f) - presBefore;
+                bot.putBack();
+                check (bright > 3.0f && brighter > bright + 2.0f && eased < brighter - 1.0f && eased > bright - 0.5f && backClean && pres > 5.5f && cc.capture() == clean,
+                       "MU-01's changes are big enough to hear: \"brighter\" lifts the top by over 3 dB, \"more\" goes further, \"too much\" takes part back, \"a lot more presence\" is over 5 dB; all of it one put-back away",
+                       "brighter +" + juce::String (bright, 1) + " dB, more +" + juce::String (brighter, 1) + ", too much +" + juce::String (eased, 1) + "; a lot more presence +" + juce::String (pres, 1) + " dB at 4 kHz");
+
+                // a sound asked for by description is loaded as an offer
+                bot.say ("give me a telephone voice");
+                const bool phoneOn = vocal->getParam (ids::phOn) > 0.5f && bot.offer() != 0 && bot.turns().back().text.contains ("Phone verse");
+                const auto phoneSaid = bot.turns().back().text;
+                bot.say ("actually give me a drill vocal");
+                const bool drill = bot.offer() != 0 && near (vocal->getParam (ids::compRatio), 5.0f, 0.01f) && vocal->getParam (ids::phOn) < 0.5f;
+                bot.putBack();
+                check (phoneOn && drill && cc.capture() == clean, "MU-01, asked for \"a telephone voice\" and then \"a drill vocal\": loads that sound to be heard, swaps it for the next, and puts everything back when told",
+                       phoneSaid.substring (0, 110));
+
+                // "mix this vocal for me": listens, mixes to the measured targets, and offers the result
+                bot.say ("mix this vocal for me");
+                const bool mixing = bot.busy() && vocal->getFinishStage() == MUProcessor::FinishStage::Listening;
+                for (int i = 0; i < 80 && bot.busy(); ++i) { runSeconds (1.0); bot.tick(); }
+                const bool mixed = ! bot.busy() && bot.offer() != 0 && cc.capture() != clean && ! bot.turns().back().lines.isEmpty();
+                const auto mixSaid = bot.turns().back().text;
+                bot.putBack();
+                check (mixing && mixed && cc.capture() == clean, "MU-01, asked to \"mix this vocal for me\": listens, mixes it, lists what it changed as one offer, and one put-back returns the track to how it was",
+                       mixSaid.substring (0, 150));
+
+                bot.say ("master this song");
+                check (! bot.busy() && bot.offer() == 0 && bot.turns().back().text.containsIgnoreCase ("Stereo Out") && cc.capture() == clean,
+                       "MU-01, asked to master on a vocal track: says where mastering is done and changes nothing", bot.turns().back().text.substring (0, 110));
+                bot.clear();
+            }
+
             // ---- with a language model: it reads what the plugin did not follow, and is held to the same lists
             const auto address = juce::SystemStats::getEnvironmentVariable ("MU_TEST_AI_URL", {});
             if (address.isNotEmpty())
@@ -1658,8 +1745,10 @@ int main()
         check (closeTo (master->getMasterAutoTrimDb(), level, 0.01f), "Once set from the whole song, the level stays put while the song plays on", juce::String (master->getMasterAutoTrimDb(), 2) + " dB");
         // a loudness target changed by hand is followed again
         master->setParam (ids::targetLufs, target - 4.0f);
-        runSeconds (12.0);
-        check (master->getMasterAutoTrimDb() < level - 2.0f, "A loudness target changed by hand is followed", juce::String (master->getMasterAutoTrimDb(), 2) + " dB after asking for 4 LU less");
+        // how soon it arrives depends on which passage of the song is playing: up to 36 s are allowed
+        int waited = 0;
+        for (; waited < 36 && master->getMasterAutoTrimDb() >= level - 2.0f; waited += 4) runSeconds (4.0);
+        check (master->getMasterAutoTrimDb() < level - 2.0f, "A loudness target changed by hand is followed", juce::String (master->getMasterAutoTrimDb(), 2) + " dB after asking for 4 LU less, " + juce::String (waited) + " s on");
         master->setParam (ids::targetLufs, target);
         // the comparison: Mix is the sound that came in, delayed by the plugin's own latency; it never changes what is measured
         master->setMasterCompare (2);

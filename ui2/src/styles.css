@@ -365,3 +365,49 @@ button { font: inherit; color: inherit; }
 .diag dt { color: #8d8d86; } .diag dd { margin: 0; color: #e8e8e0; overflow-wrap: anywhere; }
 
 @media (prefers-reduced-motion: reduce) { .plate-button:active, .switch:active, .nav-key:active, .power:active { transform: none; } .page, .eq-strip { animation: none; } .turn-busy p::after { animation: none; content: '...'; } }
+
+/* ------------------------------------------------------------------ build 13: the lit ring, the tool displays, the stage as a faceplate */
+/* every knob: a ring that lights as far as the control is turned */
+.knob-ring { position: absolute; inset: -0.62em; width: calc(100% + 1.24em); height: calc(100% + 1.24em); pointer-events: none; overflow: visible; }
+.knob-ring path { fill: none; stroke-linecap: round; }
+.ring-track { stroke: #0c0c0c; stroke-width: 3.4; filter: drop-shadow(0 0.06em 0 rgba(255,255,255,0.07)); }
+.ring-value { stroke: var(--yellow); stroke-width: 2.6; filter: drop-shadow(0 0 0.32em rgba(251,242,13,0.75)); transition: stroke 0.15s; }
+.module:not([data-on]) .ring-value { stroke: #8f8a1f; filter: none; }
+.control { padding-top: 0.55em; }
+.control .knob { margin: 0.2rem 0.5rem 0; }
+
+/* a tool's display: a recessed glass window */
+.scope { position: relative; flex: 1 1 9rem; min-height: 8.5rem; max-height: 21rem; border-radius: 0.55rem; overflow: hidden;
+  background: radial-gradient(120% 90% at 50% 0%, #15160c 0%, #07080400 70%), linear-gradient(180deg, #0b0c06, #040402);
+  box-shadow: inset 0 0.25rem 0.9rem #000, inset 0 0 0 0.1rem #000, 0 0.1rem 0 rgba(255,255,255,0.08), 0 0 0 0.25rem #17171a, 0 0 0 0.32rem #000; margin: 0.3rem 0.3rem 0.2rem; }
+.scope canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.scope-glass { position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(115deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0.015) 22%, transparent 40%), repeating-linear-gradient(180deg, rgba(0,0,0,0.16) 0 1px, transparent 1px 3px); }
+.scope[data-on] { box-shadow: inset 0 0.25rem 0.9rem #000, inset 0 0 0 0.1rem #000, inset 0 0 2.4rem rgba(251,242,13,0.05), 0 0.1rem 0 rgba(255,255,255,0.08), 0 0 0 0.25rem #17171a, 0 0 0 0.32rem #000; }
+
+/* the stage: one tool, shown as the faceplate of its own unit */
+.module-stage { position: relative; background: linear-gradient(180deg, rgba(34,34,37,0.55), rgba(8,8,9,0.55)), repeating-linear-gradient(90deg, rgba(255,255,255,0.016) 0 1px, transparent 1px 3px); }
+.module-stage::before, .module-stage::after { content: ''; position: absolute; top: 0.95rem; width: 0.85rem; height: 0.85rem; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle at 35% 30%, #8d8d92, #3a3a3d 55%, #111 100%); box-shadow: 0 0.1rem 0.15rem rgba(0,0,0,0.8); }
+.module-stage::before { right: 0.9rem; } .module-stage::after { right: 2.2rem; opacity: 0; }
+.module-stage .module-head { padding: 0.8rem 2.6rem 0.7rem 1rem; background: linear-gradient(180deg, rgba(255,255,255,0.035), transparent); }
+.module-stage .module-title { font-size: 1.75rem; letter-spacing: 0.1em; }
+.module-stage[data-on] .module-head { box-shadow: 0 0.1rem 0 rgba(255,255,255,0.05), inset 0 -0.14rem 0 rgba(251,242,13,0.55); }
+.module-stage .module-body { overflow: hidden; gap: 0.6rem; }
+.module-stage .module-about { font-size: 1.08rem; color: #b3b3aa; padding: 0 0.3rem; }
+.stage-controls { flex: 0 1 auto; display: flex; flex-direction: column; gap: 0.8rem; min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent;
+  margin: 0 0.3rem; padding: 0.9rem 1rem 0.8rem; border-radius: 0.55rem; background: linear-gradient(180deg, rgba(0,0,0,0.5), rgba(0,0,0,0.26)); box-shadow: inset 0 0.15rem 0.5rem rgba(0,0,0,0.85), 0 0.1rem 0 rgba(255,255,255,0.05); }
+.stage-controls[data-fill] .module-controls { justify-content: space-evenly; gap: 1rem 2.4rem; }
+.stage-controls .group-label { color: var(--yellow); opacity: 0.85; }
+.module-wide > .module-body > .scope { flex: 1 1 100%; min-height: 10rem; max-height: 14rem; }
+
+/* MU-01's line under his window may run to two lines instead of being cut off */
+.bay-line { white-space: normal; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; padding-top: 0.35rem; padding-bottom: 0.35rem; font-size: 1.08rem; }
+
+/* quick asks: what MU-01 can do, one press away */
+.ask-chips { display: flex; flex-wrap: wrap; gap: 0.35rem; padding: 0.1rem 0 0.45rem; }
+.ask-chips .chip { font-size: 0.92rem; padding: 0.22rem 0.6rem; }
+.ask-chips .chip-strong { background: linear-gradient(180deg, #fffb6b, var(--yellow) 50%, #cfc700); color: #0a0a0a; border-color: #000; font-weight: 700; }
+.rail-course { font-family: 'Anton', sans-serif; font-size: 0.95rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--yellow); opacity: 0.8; padding: 0.5rem 0.2rem 0.1rem; }
+.rail-course:first-child { padding-top: 0; }
+.page-learn .rail-key { padding: 0.5rem 0.8rem; font-size: 1.02rem; }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { engine, usePractice } from '../bridge/engine'
 import type { BoothSettings } from '../bridge/protocol'
 import { FreeKnob } from '../hw/Knob'
@@ -65,13 +65,18 @@ export function LearnPage() {
   const goal = step.goal
   const met = !!goal && !!picture && goal.check(s, picture, ring)
   const quiet = source === 'yours' && practice?.captured && (practice.peakDb ?? -120) < -50
-  const outline = useMemo(() => LESSONS.map((l) => l.title), [])
+  const outline = useMemo(() => LESSONS.map((l, i) => ({ title: l.title, course: l.course, first: i === 0 || LESSONS[i - 1].course !== l.course })), [])
 
   return (
     <div className="page page-learn">
       <nav className="rail" aria-label="Lessons">
-        {outline.map((title, i) => <button key={title} className="rail-key" aria-pressed={i === lessonAt} onClick={() => setLessonAt(i)}><span>{title}</span></button>)}
-        <p className="rail-note">These three are the first lessons rebuilt for this interface. The seven courses of the classic Learn tab are still there, on the Setup page under Classic interface.</p>
+        {outline.map((l, i) => (
+          <Fragment key={l.title}>
+            {l.first && <span className="rail-course">{l.course}</span>}
+            <button className="rail-key" aria-pressed={i === lessonAt} onClick={() => setLessonAt(i)}><span>{l.title}</span></button>
+          </Fragment>
+        ))}
+        <p className="rail-note">Two courses, seven lessons, rebuilt for this interface. The vocal lessons each have a "too far on purpose" step: you hear the mistake before you learn the setting. The classic Learn tab's courses are still on the Setup page under Classic interface.</p>
       </nav>
 
       <div className="lesson">

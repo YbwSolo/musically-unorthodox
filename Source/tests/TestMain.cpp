@@ -1,4 +1,5 @@
 // Console test runner for the DSP and balance engine. Build target: MUTests.
+#include "../dsp/LevelProbe.h"
 #include "../dsp/VocalProbe.h"
 #include "../dsp/Saturator.h"
 #include "../dsp/EQEngine.h"
@@ -3173,6 +3174,36 @@ int main()
         const float deepNew = through (2, -70.0f), deepOld = through (1, -70.0f), openNew = through (2, -40.0f), openOld = through (1, -40.0f);
         check (worstNew < 0.1f && worstOld > 6.0f && near (deepNew, deepOld, 0.05f) && near (deepNew, -20.0f, 0.3f) && near (openNew, 0.0f, 0.05f) && near (openOld, 0.0f, 0.05f),
                "Engine 3: a closed gate never turns sound up (it used to lift what sat just under the threshold), and is otherwise unchanged", curve);
+    }
+
+    // ---- build 13: the level a preset's thresholds are fitted from
+    {
+        LevelProbe probe;
+        probe.prepare (48000.0, 2);
+        juce::Random rng (7);
+        auto run = [&] (double seconds, float gain)
+        {
+            juce::AudioBuffer<float> block (2, 480);
+            for (int n = 0; n < (int) (seconds * 100.0); ++n)
+            {
+                for (int i = 0; i < 480; ++i) { const float v = (rng.nextFloat() * 2.0f - 1.0f) * gain; block.setSample (0, i, v); block.setSample (1, i, v); }
+                probe.process (block);
+            }
+        };
+        run (1.0, 0.1f);
+        const float early = probe.getHeardSeconds();
+        run (5.0, 0.1f);
+        const float singing = probe.getVoiceLevel();
+        run (10.0, 0.0f);                                  // a long pause, or the song stopped
+        const float inPause = probe.getVoiceLevel(), shortInPause = probe.getLevel();
+        run (2.0, 0.1f); run (0.5, 0.004f); run (2.0, 0.1f);      // breaths between phrases, 28 dB down
+        const float withBreaths = probe.getVoiceLevel();
+        run (6.0, 0.025f);                                 // the region is turned down by 12 dB
+        const float quieter = probe.getVoiceLevel();
+        check (early < 1.5f && near (inPause, singing, 0.01f) && shortInPause < -90.0f && near (withBreaths, singing, 0.4f) && near (quieter, singing - 12.0f, 0.5f),
+               "The level a preset is fitted from is the voice itself: held through a pause (the three-second level has gone), not pulled down by breaths, and following the track when its level really changes",
+               "singing " + juce::String (singing, 1) + " LUFS, in a 10 s pause " + juce::String (inPause, 1) + " (three-second level " + juce::String (shortInPause, 0) + "), with breaths "
+                   + juce::String (withBreaths, 1) + ", after turning the track down 12 dB " + juce::String (quieter, 1));
     }
 
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL TESTS PASSED" : "TESTS FAILED", failures, failures == 1 ? "" : "s");

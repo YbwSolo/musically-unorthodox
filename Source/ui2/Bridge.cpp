@@ -388,10 +388,12 @@ void Bridge::tick (double dt)
     sinceFrame += dt;
     if (sinceFrame >= 1.0 / (double) frameHz) { sinceFrame = std::fmod (sinceFrame, 1.0 / (double) frameHz); ++sentFrames; emit (ev::frame, buildFrame()); }
 
-    // The spectrum is drawn large on two pages. On the others only the little screen on MU-01's console shows it:
+    // The spectrum is drawn large on the pages with a display. On the others only the little screen on MU-01's console shows it:
     // a few times a second is plenty there, and with the robot off it is not sent at all.
     const bool showsEq = view == "overview" || view == "eq";
-    const double specEvery = showsEq ? 1.0 / 15.0 : (proc.getSettings().getInt ("ui2.bot", 1) != 0 ? 1.0 / 5.0 : 1.0e9);
+    // the tool pages each have a live display with the spectrum in it
+    const bool showsScope = view == "tone" || view == "tune" || view == "fx" || view == "master";
+    const double specEvery = (showsEq || showsScope) ? 1.0 / 15.0 : (proc.getSettings().getInt ("ui2.bot", 1) != 0 ? 1.0 / 5.0 : 1.0e9);
     sinceSpec += dt;
     if (sinceSpec >= specEvery) { sinceSpec = 0.0; emit (ev::spec, buildSpec()); }
 
@@ -409,6 +411,9 @@ void Bridge::tick (double dt)
         sinceDyn += dt;
         if (sinceDyn >= 1.0 / 30.0) { sinceDyn = 0.0; sendDyn(); }
     }
+
+    if (const auto fitted = proc.takeFitNote(); fitted.isNotEmpty())
+        emit (ev::note, object ({ { "name", "fit" }, { "text", fitted } }));
 
     auto& mu01 = proc.getAssistant();
     mu01.tick();

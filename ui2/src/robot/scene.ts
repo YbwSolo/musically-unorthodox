@@ -1,3 +1,4 @@
+import { Overlay } from './overlay'
 import * as THREE from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
@@ -268,6 +269,8 @@ export class RobotScene {
     this.shot = a
   }
 
+  private turns = [new Overlay(), new Overlay(), new Overlay()]
+
   update(dt: number, out: BotOutput, frame: Frame, deskData?: DeskData) {
     const still = this.gfx === 0
     if (this.mixer && still) {
@@ -296,19 +299,24 @@ export class RobotScene {
       this.mixer.update(dt)
     }
 
-    // on top of the clips: the head turns to what the robot is looking at, and the compressor presses on it
+    // On top of the clips: the head turns to what the robot is looking at, and the compressor presses on it.
+    // The animation mixer only writes a bone when its pose has changed since the frame before. While he dances in
+    // time with the song the pose is set from the song's position, which arrives less often than frames are drawn,
+    // so on some frames the bone still holds last frame's turned value. Turning that again doubled the turn every
+    // other frame: the head shook whenever it was looking to one side. So the turn is always added to the pose the
+    // animation last gave, never to what was written here.
     if (this.head) {
       this.euler.set(out.look.y * 0.34, out.look.x * 0.62, 0, 'YXZ')
-      this.head.quaternion.multiply(this.lookQ.setFromEuler(this.euler))
+      this.turns[0].apply(this.head, this.lookQ.setFromEuler(this.euler))
       this.head.scale.setScalar(1 - 0.035 * out.squeeze)
     }
     if (this.chest) {
       this.euler.set(0, out.look.x * 0.16, 0)
-      this.chest.quaternion.multiply(this.lookQ.setFromEuler(this.euler))
+      this.turns[1].apply(this.chest, this.lookQ.setFromEuler(this.euler))
     }
     if (this.antenna) {
       this.euler.set(0, 0, Math.sin(performance.now() * 0.02) * 0.25 * out.energy)
-      this.antenna.quaternion.multiply(this.lookQ.setFromEuler(this.euler))
+      this.turns[2].apply(this.antenna, this.lookQ.setFromEuler(this.euler))
     }
     if (this.model) this.model.scale.y = 1 - 0.01 * out.pulse * out.energy
 

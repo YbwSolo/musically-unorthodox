@@ -261,6 +261,15 @@ namespace
           c.lowCut (25, 1).lowShelf (1, 110, 1.0f).highShelf (6, 11000, 1.0f).comp (Glue, -14, 1.5f, 30, 220, 10, 100, 100)
            .saturate (Tape, 4, 30).stereo (112, true, 120).master (1, -14.0f, -1.0f);
           add (c); }
+
+        // Added in build 13, at the end so the presets before it keep their numbers. Voiced by measurement against a
+        // finished studio vocal (a raw take and the same take after an engineer's chain): what that chain did to
+        // tone, peaks and loudness is what this one is set to do. See tools/soundlab/results/reference-build13.json.
+        { Chain c (V, "Rap vocal - forward and loud", Role::Vocal, "The most finished-sounding rap chain: a strong lift around 4 kHz so every word cuts through a busy beat, air on top, the low end cleaned up, firm 5:1 compression, and 4 dB more level held under the peak guard. Brighter and louder than the other rap chains; if it is too sharp on a bright voice, ask MU-01 for \"less presence\".");
+          c.lowCut (100, 2).bell (2, 240, 1.5f, 0.9f).bell (4, 4300, 6.0f, 0.8f).bell (5, 1400, 2.0f, 0.8f).highShelf (6, 10500, 5.5f)
+           .gate (-48, 16, 0.5f, 110, 50).comp (Vocal, -24, 5, 5, 70, 6).deEss (6500, 6).saturate (Tube, 4, 35).ride (6, Fast);
+          c.set (ids::outputGain, 4.0f); c.set (ids::trackGuard, 1.0f);
+          add (c); }
         return out;
     }
 }

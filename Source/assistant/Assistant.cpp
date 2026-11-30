@@ -74,6 +74,46 @@ const char* kLots = "\\b(a lot|much|way|really|very|loads|far|heavily|massively)
 const char* kOff = "\\b(off|disable|remove|without|kill|lose|bypass|mute|take (off|out|away)|get rid of)\\b";
 const char* kOn = "\\b(turn on|switch on|enable|add (a|an|some|the)|use (a|an|some|the)|give me|put (a|an|some))\\b";
 
+// ---- complete sounds that can be asked for by describing them. The names are the plugin's own presets.
+struct Sound { const char* words; bool chain; const char* name; };
+const Sound kSounds[] = {
+    { "\\b(drill|aggressive|angry|in your face|hard trap)\\b", true, "Rap vocal - aggressive" },
+    { "\\b(cut through|on top of the beat|in front of the beat|over the beat|forward and loud|loud and clear|radio ready|like a record|industry)\\b", true, "Rap vocal - forward and loud" },
+    { "\\b(punchy rap|punchy vocal|boom ?bap)\\b", true, "Rap vocal - punchy" },
+    { "\\b(melodic trap|hard tuned?|tuned trap|auto-?tune(d)? (sound|effect|vibe|vocal))\\b", true, "Melodic trap - hard tune" },
+    { "\\b(r ?& ?b|rnb|silky|soulful|smooth (vocal|singing|melodic|sound))\\b", true, "Melodic vocal - smooth" },
+    { "\\b(pop (vocal|sound|vibe)|bright pop)\\b", true, "Melodic vocal - bright pop" },
+    { "\\b(backing vocals?|background vocals?)\\b", true, "Backing vocals" },
+    { "\\b(podcast|spoken word|voice ?over)\\b", true, "Spoken word" },
+    { "\\b(noisy recording|bad recording|clean up (the|this|my) recording|recording clean-?up)\\b", true, "Recording clean-up" },
+    { "\\b(wide ad-?libs?)\\b", false, "Wide adlibs" },
+    { "\\b(ad-?libs?)\\b", true, "Adlibs" },
+    { "\\b(stacked hook|hook stack|big hook|huge hook|massive hook)\\b", false, "Stacked hook" },
+    { "\\b(telephone|phone (call|voice|effect|verse|sound)|on the phone|through a phone)\\b", false, "Phone verse" },
+    { "\\b(radio (voice|intro|effect|sound)|old radio|am radio)\\b", false, "Radio intro" },
+    { "\\b(robot|vocoder)\\b", false, "Robot hook" },
+    { "\\b(lo-?fi|vintage|old tape|cassette|dusty)\\b", false, "Lo-fi memory" },
+    { "\\b(under ?water|next room|through a wall)\\b", false, "Underwater" },
+    { "\\b(demon|devil|monster|evil|deep voice)\\b", false, "Demon double" },
+    { "\\b(choir|lots of voices|many voices)\\b", false, "Choir of one" },
+    { "\\b(slowed|screwed)\\b", false, "Slowed outro" },
+    { "\\b(trance|stutter(ed|ing)?|gated vocal|chopp(y|ed))\\b", false, "Trance chop" },
+    { "\\b(intimate|ballad|whisper(y)?|close and soft)\\b", false, "Intimate ballad" },
+    { "\\b(clean (rap|verse))\\b", false, "Clean rap verse" },
+};
+// ---- the plugin's own one-press jobs
+struct Job { const char* words; const char* id; };
+const Job kJobs[] = {
+    { "\\b((find|detect|work out|get|what('s| is)|which) (the |my |this |its )?(song's |track's |song |track )?key)\\b", "key.find" },
+    { "\\b((fit|match|set|time|sync) (the |my )?(reverb|verb|room) (to|for|with) (the |my |this )?(song|tempo|track|beat|bpm|vocal|voice))\\b", "reverb.fit" },
+    { "\\b((set|sort|dial in|do|fix|fit) (up )?(the |my )?compress(or|ion) (for me|automatically|up|for (this|the|my) (track|vocal|voice|beat))|sort (out )?(the |my )?compress(or|ion)|auto ?compress(or|ion)?)\\b", "comp.auto" },
+    { "\\b((fit|match|set) (the |my )?(tone|eq) (to|for) (the |my |this )?(voice|vocal|track)|auto ?eq)\\b", "tone.fit" },
+    { "\\b((reset|flatten|clear|wipe) (the |my )?eq)\\b", "eq.reset" },
+};
+const char* kFinish = "\\b((finish|mix) (it|this|that|my|the)( (vocal|voice|track|beat|verse|hook|take|recording|song))?( for me)?|mix (it )?for me|auto ?mix|do your (thing|magic)|work your magic"
+                      "|make (it|this|that|my vocal|the vocal|my voice|the voice|my track|the track|the beat|my beat) sound (a lot |much |way |so much |really )?(better|good|great|amazing|professional|pro|finished|polished|expensive|proper|clean and loud))\\b";
+const char* kMaster = "\\b(master (it|this|that|the|my)( (song|track|beat|mix|tune))?( for me)?|(do|make|give me) (a|the) master|mastering|master for (streaming|spotify|youtube|apple music))\\b";
+
 // ---- the tools that can be named for an exact setting
 struct Tool { const char* words; const char* cmd; };
 const Tool kTools[] = {
@@ -204,6 +244,20 @@ juce::StringArray Assistant::shapeNames()
              "reverb", "echo", "compression", "punch", "level", "width", "saturation", "tuning", "doubling", "natural" };
 }
 
+juce::StringArray Assistant::soundNames()
+{
+    juce::StringArray out;
+    for (auto& k : kSounds) out.addIfNotAlreadyThere (juce::String (k.chain ? "chain:" : "sound:") + k.name);
+    return out;
+}
+
+juce::StringArray Assistant::actionNames()
+{
+    juce::StringArray out;
+    for (auto& j : kJobs) out.add (j.id);
+    return out;
+}
+
 Reading Assistant::read (const juce::String& text, const juce::var& catalogue, bool haveFindings, bool haveOffer)
 {
     Reading r;
@@ -235,6 +289,30 @@ Reading Assistant::read (const juce::String& text, const juce::var& catalogue, b
             if (has (c, "\\b(gentl[ey]|subtl[ey]|light(ly)?|careful(ly)?|natural(ly)?)\\b")) gentle = true;
             if (has (c, "\\b(strong(ly)?|firm(ly)?|hard(er)?|fully|aggressive(ly)?)\\b")) firm = true;
             continue;
+        }
+        // the same again, or some of it taken back: "more", "even more", "too much", "a bit less"
+        if (whole (c, " (ok(ay)? |yeah |yes |nice |and |now )*(please )?((even|a bit|a little|a lot|much|way|slightly|still) )?(more|more of that|further|go further|keep going|push it( (more|further|harder))?|harder|again|same again)( please)? "))
+        { flush(); Step again; again.kind = Step::Kind::Again; again.strength = amountOf (c); r.steps.push_back (again); continue; }
+        if (whole (c, " (ok(ay)? |no |hmm |nah )*((that's|thats|that is|it's|its|it is) )?((a bit|a little|a lot|much|way|slightly|far) )?(too much|too far|too strong|over the top|overdone|less|less of that)( now)? ")
+            || whole (c, " (ok(ay)? |no |hmm |nah )*(please )?(back (it|that) off|ease (it|that)? ?off|pull (it|that) back|tone (it|that) down|half (of )?that|not (so|that|as) much)( (a bit|a little|slightly|a lot))?( please)? "))
+        { flush(); Step again; again.kind = Step::Kind::Again; again.strength = has (c, kLots) ? -0.8f : has (c, kSlight) ? -0.3f : -0.5f; r.steps.push_back (again); continue; }
+
+        const bool taking = has (c, kOff) || has (c, kLess);
+        if (! taking && has (c, kMaster)) { flush(); Step m; m.kind = Step::Kind::Master; r.steps.push_back (m); continue; }
+        if (! taking && has (c, kFinish)) { flush(); Step f; f.kind = Step::Kind::Finish; r.steps.push_back (f); continue; }
+        {
+            bool job = false;
+            for (auto& j : kJobs) if (has (c, j.words)) { flush(); Step a; a.kind = Step::Kind::Action; a.name = j.id; r.steps.push_back (a); job = true; break; }
+            if (job) continue;
+        }
+        // a sound described in words ("a drill vocal", "like a phone call"). Not when a tool is being switched or
+        // set to a number, and not when something is being taken away: those are about the tool that is named.
+        if (! has (c, kOff) && ! has (c, "\\b(less|reduce|lower|decrease|turn down|bring down|too much|too many)\\b")
+            && ! has (c, "\\b((turn|switch) (it |the |that |my )?on|enable)\\b") && ! has (c, "\\d"))
+        {
+            bool sound = false;
+            for (auto& k : kSounds) if (has (c, k.words)) { flush(); Step p; p.kind = Step::Kind::Sound; p.name = k.name; p.chain = k.chain; r.steps.push_back (p); sound = true; break; }
+            if (sound) continue;
         }
         Step set;
         if (readSetting (c, catalogue, set)) { flush(); r.steps.push_back (set); continue; }
@@ -274,7 +352,9 @@ juce::String Assistant::schema (const juce::StringArray& commandIds)
     auto quoted = [] (const juce::StringArray& a) { juce::StringArray q; for (auto& s : a) q.add ("\"" + s + "\""); return q.joinIntoString (","); };
     return "{\"type\":\"object\",\"properties\":{"
            "\"steps\":{\"type\":\"array\",\"maxItems\":4,\"items\":{\"type\":\"object\",\"properties\":{"
-             "\"do\":{\"enum\":[\"answer\",\"analyse\",\"apply_findings\",\"shape\",\"set\",\"keep\",\"put_back\",\"undo\"]},"
+             "\"do\":{\"enum\":[\"answer\",\"analyse\",\"apply_findings\",\"shape\",\"set\",\"keep\",\"put_back\",\"undo\",\"sound\",\"finish\",\"master\",\"action\"]},"
+             "\"sound\":{\"enum\":[" + quoted (soundNames()) + "]},"
+             "\"action\":{\"enum\":[" + quoted (actionNames()) + "]},"
              "\"strength\":{\"enum\":[\"gentle\",\"normal\",\"firm\"]},"
              "\"moves\":{\"type\":\"array\",\"maxItems\":5,\"items\":{\"type\":\"object\",\"properties\":{"
                "\"what\":{\"enum\":[" + quoted (shapeNames()) + "]},\"dir\":{\"enum\":[\"more\",\"less\"]},\"amount\":{\"enum\":[\"slightly\",\"some\",\"a lot\"]}},"
@@ -311,6 +391,19 @@ Reading Assistant::readModel (const juce::String& json, const juce::StringArray&
             else if (what == "keep") s.kind = Step::Kind::Keep;
             else if (what == "put_back") s.kind = Step::Kind::PutBack;
             else if (what == "undo") s.kind = Step::Kind::Undo;
+            else if (what == "finish") s.kind = Step::Kind::Finish;
+            else if (what == "master") s.kind = Step::Kind::Master;
+            else if (what == "sound")
+            {
+                const auto named = item["sound"].toString();
+                if (! soundNames().contains (named)) continue;
+                s.kind = Step::Kind::Sound; s.chain = named.startsWith ("chain:"); s.name = named.fromFirstOccurrenceOf (":", false, false);
+            }
+            else if (what == "action")
+            {
+                if (! actionNames().contains (item["action"].toString())) continue;
+                s.kind = Step::Kind::Action; s.name = item["action"].toString();
+            }
             else if (what == "shape")
             {
                 s.kind = Step::Kind::Shape;
@@ -354,7 +447,9 @@ void Assistant::clear()
 {
     if (offerToken != 0) putBack();
     if (listening) { proc.cancelListening(); listening = false; }
-    waiting = false;
+    if (finishing) { proc.cancelFinish(); finishing = false; }
+    if (mastering) { proc.cancelMastering(); mastering = false; }
+    waiting = false; lastMoves.clear();
     talk.clear(); findings.clear();
     proc.getAI().forgetConversation();
     touch();
@@ -389,7 +484,7 @@ void Assistant::compare (bool hearChange)
     touch();
 }
 
-void Assistant::offerFrom (const std::vector<float>& before, const juce::String& lead, bool fromModel)
+void Assistant::offerFrom (const std::vector<float>& before, const juce::String& lead, bool fromModel, const juce::String& ifNothingChanged)
 {
     const int old = offerToken;
     const auto plan = proc.commands.adopt (before, {});
@@ -397,7 +492,7 @@ void Assistant::offerFrom (const std::vector<float>& before, const juce::String&
     {
         // nothing differs from before the offer began: whatever was on offer has been undone by the request itself
         if (old != 0) settle (3);
-        post ("That is how it is set already, so nothing changed.", fromModel);
+        post (ifNothingChanged.isNotEmpty() ? ifNothingChanged : juce::String ("That is how it is set already, so nothing changed."), fromModel);
         return;
     }
     for (auto& t : talk) if (t.token == old && t.state == 1) t.state = 4;
@@ -427,57 +522,60 @@ bool Assistant::shape (const Move& m, juce::StringArray& notes)
     {
         if (m.dir > 0)
         {
-            if (! isOn (power)) { to (power, 1.0f); to (mix, juce::jlimit (5.0f, 30.0f, startAt * m.amount)); }
-            else to (mix, now (mix) + juce::jmax (3.0f, now (mix) * 0.35f) * m.amount);
+            if (! isOn (power)) { to (power, 1.0f); to (mix, juce::jlimit (8.0f, 45.0f, startAt * m.amount)); }
+            else to (mix, now (mix) + juce::jmax (6.0f, now (mix) * 0.6f) * m.amount);
         }
         else
         {
             if (! isOn (power)) { notes.add ("The " + m.what + " is already off."); return false; }
-            const float next = now (mix) - juce::jmax (2.5f, now (mix) * 0.35f) * m.amount;
-            if (next < 1.5f) to (power, 0.0f); else to (mix, next);
+            const float next = now (mix) - juce::jmax (4.0f, now (mix) * 0.5f) * juce::jmin (1.6f, m.amount);
+            if (next < 2.0f) to (power, 0.0f); else to (mix, next);
         }
         return true;
     };
 
     bool ok = true;
-    if (m.what == "warmth")          { ok = eq (EQType::Bell, 220.0f, 1.6f * a, 0.7f); eq (EQType::HighShelf, 9000.0f, -0.9f * a, 0.7f); }
-    else if (m.what == "brightness") ok = eq (EQType::HighShelf, 7500.0f, 1.8f * a, 0.7f);
-    else if (m.what == "air")        ok = eq (EQType::HighShelf, 11000.0f, 2.0f * a, 0.7f);
-    else if (m.what == "body")       ok = eq (EQType::LowShelf, 160.0f, 1.8f * a, 0.7f);
-    else if (m.what == "clarity")    { ok = eq (EQType::Bell, 320.0f, -1.5f * a, 1.0f); ok = eq (EQType::Bell, 3800.0f, 1.2f * a, 0.8f) || ok; }
-    else if (m.what == "presence")   ok = eq (EQType::Bell, 3000.0f, 1.6f * a, 0.9f);
-    else if (m.what == "harshness")  ok = eq (EQType::Bell, 3300.0f, 1.8f * a, 1.4f);
-    else if (m.what == "mud")        ok = eq (EQType::Bell, 260.0f, 2.0f * a, 1.1f);
-    else if (m.what == "boxiness")   ok = eq (EQType::Bell, 480.0f, 2.0f * a, 1.2f);
-    else if (m.what == "nasal")      ok = eq (EQType::Bell, 1000.0f, 1.8f * a, 1.4f);
-    else if (m.what == "boom")       ok = eq (EQType::LowShelf, 110.0f, 2.0f * a, 0.7f);
+    // How big a move is. These were 1.5 to 2 dB and nobody could hear them: a finished vocal chain measured against
+    // its own raw take moves the presence by 5 dB and the bottom by 7. "Slightly" is now about what "some" was,
+    // "some" is plainly audible, and "a lot" is a different sound. Every one of them is an offer that can be put back.
+    if (m.what == "warmth")          { ok = eq (EQType::Bell, 220.0f, 3.2f * a, 0.7f); eq (EQType::HighShelf, 8000.0f, -2.2f * a, 0.7f); }
+    else if (m.what == "brightness") ok = eq (EQType::HighShelf, 7000.0f, 4.0f * a, 0.7f);
+    else if (m.what == "air")        ok = eq (EQType::HighShelf, 11000.0f, 4.5f * a, 0.7f);
+    else if (m.what == "body")       { ok = eq (EQType::LowShelf, 170.0f, 3.5f * a, 0.7f); if (m.dir > 0) eq (EQType::Bell, 240.0f, 1.5f * a, 0.8f); }
+    else if (m.what == "clarity")    { ok = eq (EQType::Bell, 300.0f, -3.0f * a, 1.0f); ok = eq (EQType::Bell, 4000.0f, 3.0f * a, 0.8f) || ok; }
+    else if (m.what == "presence")   ok = eq (EQType::Bell, 4000.0f, 4.0f * a, 0.8f);
+    else if (m.what == "harshness")  { ok = eq (EQType::Bell, 3300.0f, 3.5f * a, 1.2f); if (m.dir < 0 && ! isOn (ids::smOn)) { to (ids::smOn, 1.0f); ok = true; } }
+    else if (m.what == "mud")        ok = eq (EQType::Bell, 260.0f, 4.0f * a, 1.0f);
+    else if (m.what == "boxiness")   ok = eq (EQType::Bell, 480.0f, 4.0f * a, 1.1f);
+    else if (m.what == "nasal")      ok = eq (EQType::Bell, 1000.0f, 3.5f * a, 1.3f);
+    else if (m.what == "boom")       ok = eq (EQType::LowShelf, 110.0f, 4.5f * a, 0.7f);
     else if (m.what == "sibilance")
     {
         if (m.dir < 0) { if (! isOn (ids::dsOn)) { to (ids::dsOn, 1.0f); to (ids::dsRange, 4.0f + 2.0f * (m.amount - 1.0f)); } else to (ids::dsRange, now (ids::dsRange) + 2.0f * m.amount); }
         else if (isOn (ids::dsOn)) { const float next = now (ids::dsRange) - 2.0f * m.amount; if (next < 0.5f) to (ids::dsOn, 0.0f); else to (ids::dsRange, next); }
         else { notes.add ("The de-esser is already off."); ok = false; }
     }
-    else if (m.what == "reverb")  ok = level (ids::rvOn, ids::rvMix, 12.0f);
-    else if (m.what == "echo")    ok = level (ids::dlOn, ids::dlMix, 12.0f);
-    else if (m.what == "doubling") ok = level (ids::dblOn, ids::dblMix, 25.0f);
+    else if (m.what == "reverb")  ok = level (ids::rvOn, ids::rvMix, 20.0f);
+    else if (m.what == "echo")    ok = level (ids::dlOn, ids::dlMix, 20.0f);
+    else if (m.what == "doubling") ok = level (ids::dblOn, ids::dblMix, 35.0f);
     else if (m.what == "compression")
     {
         if (m.dir > 0 && ! isOn (ids::compEnabled)) to (ids::compEnabled, 1.0f);
         else if (! isOn (ids::compEnabled)) { notes.add ("The compressor is already off."); return false; }
-        to (ids::compThreshold, now (ids::compThreshold) - 3.0f * a);
-        to (ids::compRatio, juce::jmax (1.5f, now (ids::compRatio) + 0.5f * a));
+        to (ids::compThreshold, now (ids::compThreshold) - 5.0f * a);
+        to (ids::compRatio, juce::jmax (1.5f, now (ids::compRatio) + 1.0f * a));
     }
     else if (m.what == "punch")
     {
         if (isOn (ids::compEnabled)) { to (ids::compAttack, now (ids::compAttack) * (1.0f + 0.6f * a)); to (ids::compRelease, now (ids::compRelease) * (1.0f - 0.15f * a)); }
         else ok = eq (EQType::Bell, 4500.0f, 1.4f * a, 0.9f);
     }
-    else if (m.what == "level") to (ids::outputGain, now (ids::outputGain) + 1.5f * a);
-    else if (m.what == "width") to (ids::stWidth, now (ids::stWidth) + 15.0f * a);
+    else if (m.what == "level") to (ids::outputGain, now (ids::outputGain) + 3.0f * a);
+    else if (m.what == "width") to (ids::stWidth, now (ids::stWidth) + 25.0f * a);
     else if (m.what == "saturation")
     {
-        if (m.dir > 0) { if (! isOn (ids::satOn)) { to (ids::satOn, 1.0f); to (ids::satDrive, 4.0f * m.amount); } else to (ids::satDrive, now (ids::satDrive) + 3.0f * m.amount); }
-        else if (isOn (ids::satOn)) { const float next = now (ids::satDrive) - 3.0f * m.amount; if (next < 1.0f) to (ids::satOn, 0.0f); else to (ids::satDrive, next); }
+        if (m.dir > 0) { if (! isOn (ids::satOn)) { to (ids::satOn, 1.0f); to (ids::satDrive, 7.0f * m.amount); } else to (ids::satDrive, now (ids::satDrive) + 5.0f * m.amount); }
+        else if (isOn (ids::satOn)) { const float next = now (ids::satDrive) - 5.0f * m.amount; if (next < 1.0f) to (ids::satOn, 0.0f); else to (ids::satDrive, next); }
         else { notes.add ("The saturation is already off."); ok = false; }
     }
     else if (m.what == "tuning")
@@ -605,7 +703,49 @@ void Assistant::run (const Reading& reading, bool fromModel)
                 begin();
                 juce::StringArray done;
                 for (auto& m : step.moves) if (shape (m, notes)) done.add (describe (m));
-                if (! done.isEmpty()) did.add ("Here it is with " + done.joinIntoString (", ") + ".");
+                if (! done.isEmpty()) { did.add ("Here it is with " + done.joinIntoString (", ") + "."); lastMoves = step.moves; }
+                break;
+            }
+            case Step::Kind::Again:
+            {
+                if (lastMoves.empty()) { notes.add ("More of what? Tell me what you want more of: \"more presence\", \"more reverb\", \"louder\"."); break; }
+                begin();
+                juce::StringArray done;
+                for (auto m : lastMoves)
+                {
+                    // "more" repeats the move; "too much" takes part of it back without touching what was asked for before it
+                    if (step.strength < 0.0f) { m.dir = -m.dir; m.amount *= -step.strength; } else m.amount *= step.strength;
+                    if (shape (m, notes)) done.add (describe (m));
+                }
+                if (! done.isEmpty()) did.add ((step.strength < 0.0f ? "Eased back: " : "Further: ") + done.joinIntoString (", ") + ".");
+                break;
+            }
+            case Step::Kind::Sound:
+                begin();
+                loadSound (step, did, notes);
+                break;
+            case Step::Kind::Action:
+            {
+                begin();
+                const auto text = step.name == "comp.auto" ? proc.autoCompressor() : step.name == "key.find" ? proc.findKey() : step.name == "reverb.fit" ? proc.fitReverb()
+                                : step.name == "tone.fit" ? proc.fitTone() : juce::String();
+                if (step.name == "eq.reset") { proc.resetEQ(); did.add ("The EQ is flat again."); }
+                else if (text.isNotEmpty()) did.add (text);
+                break;
+            }
+            case Step::Kind::Finish:
+            case Step::Kind::Master:
+            {
+                if (changing) { notes.add ("I will do the mix as its own step once you have decided on this change: it needs to listen to the track first."); break; }
+                if (finishing || mastering || listening) { did.add ("I am already listening."); break; }
+                if (offerToken != 0) keep();                       // what is being heard is what gets mixed
+                const bool master = step.kind == Step::Kind::Master;
+                jobBefore = proc.commands.capture();
+                const auto text = master ? proc.startMastering() : proc.startFinish();
+                did.add (text);
+                if (master) mastering = proc.getMasterStage() == MUProcessor::MasterStage::Listening;
+                else finishing = proc.getFinishStage() == MUProcessor::FinishStage::Listening;
+                masterDecided = false; jobStarted = juce::Time::getMillisecondCounter();
                 break;
             }
             case Step::Kind::Answer: break;
@@ -620,6 +760,71 @@ void Assistant::run (const Reading& reading, bool fromModel)
         offerFrom (before, lead + " You are hearing it now: keep it, or put it back.", fromModel);
     }
     else if (lead.isNotEmpty()) post (lead, fromModel);
+}
+
+bool Assistant::loadSound (const Step& step, juce::StringArray& did, juce::StringArray& notes)
+{
+    juce::String blurb, result;
+    if (step.chain)
+    {
+        const int i = findChainPreset (step.name);
+        if (i < 0) { notes.add ("I could not find the \"" + step.name + "\" chain."); return false; }
+        blurb = chainPresets()[(size_t) i].blurb;
+        result = proc.applyChainPreset (i);
+    }
+    else
+    {
+        const auto& all = soundPresets();
+        int i = -1;
+        for (int k = 0; k < (int) all.size(); ++k) if (all[(size_t) k].name == step.name) i = k;
+        if (i < 0) { notes.add ("I could not find the \"" + step.name + "\" sound."); return false; }
+        blurb = all[(size_t) i].blurb;
+        result = proc.applySound (i);
+    }
+    lastMoves.clear();
+    did.add ("That is the \"" + step.name + "\" " + (step.chain ? "chain" : "sound") + ". " + blurb.upToFirstOccurrenceOf (". ", true, false).trim()
+             + (proc.isFitPending() ? " Its thresholds settle to your level over the next few seconds of playing." : ""));
+    juce::ignoreUnused (result);
+    return true;
+}
+
+// Finish and mastering listen for a while before they change anything. When they are done, everything they changed
+// becomes one offer, the same as any other change: heard at once, compared, kept or put back.
+void Assistant::jobTick()
+{
+    const auto elapsed = juce::Time::getMillisecondCounter() - jobStarted;
+    if (finishing)
+    {
+        const auto stage = proc.getFinishStage();
+        if (stage == MUProcessor::FinishStage::Done || stage == MUProcessor::FinishStage::Idle)
+        {
+            finishing = false;
+            juce::StringArray text; text.addLines (proc.getFinishText()); text.removeEmptyStrings();
+            const auto said = text.joinIntoString (" ");
+            offerFrom (jobBefore, (said.isNotEmpty() ? said : juce::String ("Mixed.")) + " You are hearing it now: keep it, or put it back.", false,
+                       said.isNotEmpty() ? said : juce::String ("I stopped before changing anything."));
+            jobBefore.clear();
+        }
+        else if (elapsed > 120000) { finishing = false; proc.cancelFinish(); post ("I did not hear enough of the track to mix it. Start the song where this track is playing and ask me again."); }
+    }
+    if (mastering)
+    {
+        const auto stage = proc.getMasterStage();
+        if (! masterDecided && stage == MUProcessor::MasterStage::Listening && proc.masteringSeconds() >= MUProcessor::kMasterMinSeconds + 5.0f)
+        {
+            masterDecided = true;
+            post (proc.finishMastering());
+        }
+        else if (stage == MUProcessor::MasterStage::Done || (stage == MUProcessor::MasterStage::Idle))
+        {
+            mastering = false;
+            const auto report = proc.masterText ("processing");
+            offerFrom (jobBefore, "Mastered. You are hearing it now: keep it, or put it back. The Master page has the full report.", false, "I stopped before changing anything.");
+            if (offerToken != 0 && ! report.isEmpty()) { talk.back().lines = report; touch(); }
+            jobBefore.clear();
+        }
+        else if (! masterDecided && elapsed > 180000) { mastering = false; proc.cancelMastering(); post ("I did not hear enough of the song to master it: I need 25 seconds of its loudest part. Start the song and ask me again."); }
+    }
 }
 
 void Assistant::finishListening()
@@ -640,6 +845,7 @@ void Assistant::finishListening()
 
 void Assistant::tick()
 {
+    if (finishing || mastering) jobTick();
     if (listening)
     {
         const auto elapsed = juce::Time::getMillisecondCounter() - listenStarted;
@@ -678,7 +884,11 @@ juce::String Assistant::prompt() const
       << shapeNames().joinIntoString (", ") << ". For a fault (harshness, mud, boxiness, nasal, boom, sibilance) dir is \"less\". \"drier\" is less reverb, \"darker\" is less brightness.\n"
          "{\"do\":\"set\",\"commands\":[{\"do\":\"comp.set\",\"ratio\":4}]}: an exact setting, only when the student gives the number or names the choice.\n"
          "{\"do\":\"keep\"}: the student is happy with the OFFER. {\"do\":\"put_back\"}: they are not. {\"do\":\"undo\"}: take back the last kept change.\n"
+         "{\"do\":\"sound\",\"sound\":...}: load a complete sound when the student describes one (a style, an effect, a kind of vocal). One of: " << soundNames().joinIntoString (", ") << ".\n"
+         "{\"do\":\"finish\"}: mix this track for them (asked to mix it, finish it, or make it sound good or professional). {\"do\":\"master\"}: master the song (only on the master track).\n"
+         "{\"do\":\"action\",\"action\":...}: comp.auto sets the compressor for this track, key.find finds the song's key, reverb.fit fits the reverb to the song, tone.fit fits the EQ to this voice, eq.reset flattens the EQ.\n"
          "{\"do\":\"answer\"}: nothing to change, just say something.\n"
+         "Be decisive: when the student asks for a sound, a feeling or a fix, choose steps that change it. Only use answer alone for a real question.\n"
          "RULES\n"
          "Changes add to how the track is set now: never reset anything, and change only what was asked for. If the student likes the OFFER and asks for more, use keep first and then the new step.\n"
          "Only state a number that appears below. Never claim to have heard or measured anything that is not below. If you do not know, say so and suggest analysing.\n"
@@ -711,8 +921,12 @@ juce::var Assistant::state() const
     const auto ai = proc.getAI().getStatus();
     auto* o = new juce::DynamicObject();
     o->setProperty ("turns", list);
-    o->setProperty ("busy", waiting ? "thinking" : listening ? "listening" : "");
-    o->setProperty ("listened", listening ? juce::jlimit (0.0, 1.0, (double) proc.listenedSeconds() / (double) MUProcessor::kListenSeconds) : 0.0);
+    o->setProperty ("busy", waiting ? "thinking" : (listening || finishing || mastering) ? "listening" : "");
+    double heard = 0.0;
+    if (listening) heard = (double) proc.listenedSeconds() / (double) MUProcessor::kListenSeconds;
+    else if (finishing) heard = (double) (juce::Time::getMillisecondCounter() - jobStarted) / 1000.0 / (double) (MUProcessor::kFinishListenSeconds + MUProcessor::kFinishCheckSeconds);
+    else if (mastering) heard = masterDecided ? 1.0 : (double) proc.masteringSeconds() / (double) (MUProcessor::kMasterMinSeconds + 5.0f);
+    o->setProperty ("listened", juce::jlimit (0.0, 1.0, heard));
     o->setProperty ("offer", offerToken);
     o->setProperty ("hearing", offerHeard);
     o->setProperty ("findings", (int) findings.size());

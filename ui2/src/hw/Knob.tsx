@@ -3,11 +3,19 @@ import { engine, useParam } from '../bridge/engine'
 
 export type KnobSize = 'lg' | 'md' | 'sm'
 
+// three quarters of a circle, from seven o'clock round to five o'clock, the same sweep as the pointer
+const RING = (() => {
+  const at = (deg: number) => { const a = ((deg - 90) * Math.PI) / 180; return `${(50 + 46 * Math.cos(a)).toFixed(2)} ${(50 + 46 * Math.sin(a)).toFixed(2)}` }
+  return `M ${at(-135)} A 46 46 0 1 1 ${at(135)}`
+})()
+
 // The knob itself: turned metal, a lit pointer, a legend and a small window with the value. It knows nothing
 // about what it controls. `n` is its position from 0 to 1; the owner is told when it is pressed, moved (with the
 // new position) and let go.
-export function Dial({ n, text, label, name, size = 'lg', onStart, onMove, onEnd, onReset }: {
+export function Dial({ n, text, label, name, size = 'lg', from = 0, onStart, onMove, onEnd, onReset }: {
   n: number; text: string; label: string; name?: string; size?: KnobSize
+  /** where the lit ring starts: 0 for a control that grows from nothing, 0.5 for one that rests in the middle */
+  from?: number
   onStart: () => void; onMove: (n: number) => void; onEnd: () => void; onReset?: () => void
 }) {
   const el = useRef<HTMLDivElement>(null)
@@ -55,6 +63,11 @@ export function Dial({ n, text, label, name, size = 'lg', onStart, onMove, onEnd
           if (e.key === 'ArrowDown' || e.key === 'ArrowLeft') { e.preventDefault(); nudge(e.shiftKey ? -0.002 : -0.01) }
         }}
       >
+        {/* the lit ring: how far the control is from where it rests, readable from across the room */}
+        <svg className="knob-ring" viewBox="0 0 100 100" aria-hidden="true">
+          <path className="ring-track" d={RING} pathLength={100} />
+          <path className="ring-value" d={RING} pathLength={100} strokeDasharray={`${Math.abs(n - from) * 100} 100`} strokeDashoffset={-Math.min(n, from) * 100} />
+        </svg>
         <div className="knob-skirt" />
         <div className="knob-cap" />
         {/* only the pointer turns: the light on the metal stays where the light is */}
@@ -77,6 +90,7 @@ export function Knob({ id, label, size = 'lg' }: { id: string; label?: string; s
   return (
     <Dial
       n={value?.[1] ?? 0} text={value?.[2] ?? '--'} label={label ?? meta?.name ?? ''} name={meta?.name} size={size}
+      from={meta && meta.defN > 0.4 && meta.defN < 0.6 && meta.min < 0 ? 0.5 : 0}
       onStart={() => engine.begin(id)} onMove={(n) => engine.setNorm(id, n)} onEnd={() => engine.end(id)}
       onReset={() => { if (meta) { engine.begin(id); engine.setNorm(id, meta.defN); engine.end(id) } }}
     />

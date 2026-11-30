@@ -156,6 +156,11 @@ public:
     // MU 2.0: the practice booth lessons play through (its own tools and settings: nothing of the mix is touched),
     // and MU-01's conversation, kept here so it is still there when the window is closed and opened again
     learn::PracticeBooth& getBooth() { return booth; }
+    static constexpr float kFitHeardSeconds = 4.0f;      // how much of a performance a level is trusted from
+    bool isFitPending() const { return fitPending; }
+    void lateFitTick();                                  // called from the timer; the labs call it themselves
+    /** what the late fitting of a preset did, once: empty when there is nothing new to say */
+    juce::String takeFitNote() { auto n = fitNote; fitNote.clear(); return n; }
     assist::Assistant& getAssistant() { return *assistant; }
     TempoDetector& getTempoDetector() { return tempoDetector; }
     uint64_t getSamplesProcessed() const { return samplesProcessed.load (std::memory_order_relaxed); }     // stands still when the host is not running the plugin
@@ -403,6 +408,11 @@ private:
     Rider rider;
     PeakTamer tamer;                              // holds the loudest syllables (tracks only)
     LessonSound lessonSound;
+    // a preset's thresholds wait for the track's level when it was loaded before enough had been heard
+    bool fitPending = false;
+    Role fitPendingRole = Role::Vocal;
+    float fitPendingMark = 0.0f;
+    juce::String fitNote;
     learn::PracticeBooth booth;
     std::unique_ptr<assist::Assistant> assistant;
     VocalProbe vocalProbe;                        // what Finish measures a track's output by
