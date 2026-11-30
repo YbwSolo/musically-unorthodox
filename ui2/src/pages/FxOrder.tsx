@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { engine, useParam } from '../bridge/engine'
-import { FX_TOOLS, decodeOrder, encodeOrder } from './fxOrder'
+import { FX_TOOLS, decodeOrder, encodeOrder } from './orderCode'
 
 // The order the in-line FX tools run in, left to right. Moving one a place is one change to the engine's own
 // order parameter, so it automates, undoes and saves like any other control.

@@ -3,7 +3,7 @@ import source from '../../../Source/state/ParameterIDs.h?raw'
 import { LESSONS, RINGS } from '../learn/lessons'
 import type { BoothPicture, BoothSettings } from '../bridge/protocol'
 import { gainDb } from './curve'
-import { FX_ORDERS, decodeOrder, encodeOrder } from './fxOrder'
+import { FX_ORDERS, decodeOrder, encodeOrder } from './orderCode'
 import { noteSeconds, scopeIds } from '../hw/scopeSpec'
 import { FX, MASTER, TONE, TUNE, type Tool } from './spec'
 
@@ -121,5 +121,13 @@ describe('the order of the FX tools', () => {
     expect(decodeOrder(137)).toEqual([1, 0, 4, 5, 3, 2])               // the same values the engine's own test checks
     expect(decodeOrder(500)).toEqual([4, 0, 5, 2, 1, 3])
     for (let n = 0; n < FX_ORDERS; n++) { const o = decodeOrder(n); expect(new Set(o).size).toBe(6); expect(encodeOrder(o)).toBe(n) }
+  })
+})
+
+describe('file names', () => {
+  it('no two source files differ only by capital letters (Mac and Windows treat those as one file, and the build fails there)', () => {
+    const names = Object.keys(import.meta.glob('../**/*.{ts,tsx,css}')).map((n) => n.replace(/\.(tsx?|css)$/, '').toLowerCase())
+    expect(names.length).toBeGreaterThan(30)
+    expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([])
   })
 })

@@ -62,5 +62,5 @@ export const CLASSIC_ONLY: Record<string, string> = {
   tone: '',
   tune: 'Still in the classic interface: the note graph (moving single notes by hand) and the custom scale.',
   fx: 'Still in the classic interface: Harmony’s chord grid.',
-  master: 'Still in the classic interface: loading a reference song from a file, and the mix balance targets (the balance itself is on Overview).',
+  master: 'Still in the classic interface: the mix balance targets (the balance itself is on Overview).',
 }

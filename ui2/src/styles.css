@@ -470,3 +470,5 @@ button { font: inherit; color: inherit; }
 .fx-step button:disabled { color: #3a3a3a; cursor: default; }
 .fx-step:not(:last-child)::after { content: ''; }
 .page-rail { grid-template-rows: minmax(0, 1fr) auto auto; }
+.page-presets .ask-keys { flex-wrap: wrap; }
+.preset-files .plate-button { padding: 0.35rem 0.6rem; font-size: 0.92rem; white-space: normal; text-align: left; flex: 1 1 8rem; min-width: 0; }

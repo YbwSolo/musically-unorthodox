@@ -3176,7 +3176,7 @@ int main()
                "Engine 3: a closed gate never turns sound up (it used to lift what sat just under the threshold), and is otherwise unchanged", curve);
     }
 
-    // ---- the FX order: the 2.0 page packs it itself (ui2/src/pages/fxOrder.ts), so the two must agree
+    // ---- the FX order: the 2.0 page packs it itself (ui2/src/pages/orderCode.ts), so the two must agree
     {
         const auto a = fxorder::decode (137), b = fxorder::decode (500), c = fxorder::decode (719);
         const fxorder::Order wantA { 1, 0, 4, 5, 3, 2 }, wantB { 4, 0, 5, 2, 1, 3 }, wantC { 5, 4, 3, 2, 1, 0 };

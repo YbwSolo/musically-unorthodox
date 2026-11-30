@@ -48,6 +48,7 @@ export function MasteringPanel() {
         {m.measured && !listening && !working && <button className="plate-button" onClick={() => engine.masteringCall('restyle')} title="Decide again from the same measurements, with the style and intensity as they are set now">Decide again with this style</button>}
         {m.canUndo && !listening && !working && <button className="plate-button" onClick={() => engine.masteringCall('undo')}>Undo the master</button>}
         {(m.stage === 0 || m.stage === 4) && !m.reference && <button className="plate-button" onClick={() => engine.masteringCall('refStart')} title="Play a finished song you like through this plugin; the master leans towards its tone and loudness">{m.referenceName ? `Reference: ${m.referenceName}` : 'Use a reference song'}</button>}
+        {(m.stage === 0 || m.stage === 4) && !m.reference && <button className="plate-button" onClick={() => engine.masteringCall('refFile')}>Reference from a file</button>}
         {m.referenceName && !listening && <button className="plate-button" onClick={() => engine.masteringCall('refClear')}>Clear reference</button>}
       </div>
       {(listening || working) && <div className="mastering-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(heard * 100)} aria-label={STAGES[m.stage]}><i style={{ ['--n' as string]: heard }} /><span>{STAGES[m.stage]}: {m.seconds.toFixed(0)} s{listening ? ` of at least ${m.need.toFixed(0)}` : ` of ${m.check.toFixed(0)}`}</span></div>}

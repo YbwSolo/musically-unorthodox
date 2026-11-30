@@ -82,6 +82,8 @@ class Engine {
     b.on('mu:mastering', (m) => { this.mastering = m; this.notify('mastering') })
     b.on('mu:presets', (a) => {
       this.presets = a.list; this.notify('presets')
+      // an answer that comes later, after the system's file window has been used
+      if (a.ref === undefined && a.text) { this.presetNote = { text: a.text, at: performance.now() }; this.notify('presetNote') }
       if (a.ref !== undefined) { const done = this.waitingPresets.get(a.ref); this.waitingPresets.delete(a.ref); done?.(a) }
     })
     b.on('mu:note', (n) => { this.note = { ...n, at: performance.now() }; this.notify('note') })
@@ -213,6 +215,9 @@ class Engine {
   sessionCall(action: 'list' | 'balance' | 'back' | 'trim', slot?: number, db?: number) { this.send({ op: 'session', action, ...(slot !== undefined ? { slot, db } : {}) }) }
 
   // ---- presets
+  presetNote: { text: string; at: number } | null = null
+  /** import, export and the presets folder open the system's own windows: the answer comes when the person is done there */
+  presetFile(action: 'import' | 'export' | 'folder', scope = 'chain', name = '') { this.send({ op: 'presets', action, scope, name }) }
   presets: PresetList | null = null
   private waitingPresets = new Map<number, (a: PresetsAnswer) => void>()
   presetCall(call: Omit<Extract<Call, { op: 'presets' }>, 'op' | 'ref'>): Promise<PresetsAnswer | null> {
@@ -262,6 +267,7 @@ export const useGovernor = () => useKey('options', () => engine.governor)
 export const usePaused = () => useKey('paused', () => engine.paused)
 export const usePage = () => useKey('page', () => engine.page)
 export const usePresets = () => useKey('presets', () => engine.presets)
+export const usePresetNote = () => useKey('presetNote', () => engine.presetNote)
 export const useSession = () => useKey('session', () => engine.session)
 export const useMastering = () => useKey('mastering', () => engine.mastering)
 export const useTalk = () => useKey('talk', () => engine.talk)

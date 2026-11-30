@@ -310,6 +310,18 @@ bool Bridge::handle (const juce::var& message)
         else if (action == "refStart")  text = proc.startReferencePass();
         else if (action == "refFinish") text = proc.finishReferencePass();
         else if (action == "refClear")  { proc.clearMasterReference(); text = "Reference cleared."; }
+        else if (action == "refFile")
+        {
+            juce::WeakReference<Bridge> safe (this);
+            chooser = std::make_unique<juce::FileChooser> ("Choose a finished song to lean towards", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.mp3;*.m4a");
+            chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& c)
+            {
+                if (safe == nullptr || c.getResult() == juce::File()) return;
+                const auto said = safe->proc.loadReferenceFile (c.getResult());
+                if (safe->emit) { safe->emit (ev::note, object ({ { "name", "mastering" }, { "text", said } })); safe->emit (ev::mastering, safe->buildMastering()); }
+            });
+            return true;
+        }
         else if (action == "compare")   proc.setMasterCompare ((int) message["mode"]);
         else if (action != "status") return refuse (op, "unknown action");
         if (text.isNotEmpty() && emit) emit (ev::note, object ({ { "name", "mastering" }, { "text", text } }));
@@ -609,6 +621,14 @@ juce::var Bridge::buildEq (juce::uint64* hashOut) const
     return o;
 }
 
+void Bridge::tellPresets (const juce::String& action, const juce::String& text, bool ok)
+{
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("action", action); o->setProperty ("ok", ok); o->setProperty ("text", text);
+    o->setProperty ("list", buildPresets());
+    if (emit) emit (ev::presets, juce::var (o));
+}
+
 juce::var Bridge::buildMastering() const
 {
     auto lines = [this] (const char* part) { juce::Array<juce::var> a; for (auto& l : proc.masterText (part)) a.add (l); return juce::var (a); };
@@ -741,6 +761,42 @@ bool Bridge::handlePresets (const juce::var& message)
     else if (action == "save")   text = proc.saveUserPreset (scope, name, (bool) message["replace"], &ok);
     else if (action == "delete") text = proc.deleteUserPreset (scope, name);
     else if (action == "rename") text = proc.renameUserPreset (scope, name, message["to"].toString().substring (0, 80));
+    else if (action == "import")
+    {
+        // the system's own file window: the page never sees a path, only what the plugin says happened
+        juce::WeakReference<Bridge> safe (this);
+        chooser = std::make_unique<juce::FileChooser> ("Choose a preset file", juce::File::getSpecialLocation (juce::File::userDesktopDirectory), juce::String ("*") + UserPresets::kExtension);
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [safe] (const juce::FileChooser& c)
+        {
+            if (safe != nullptr && c.getResult() != juce::File()) safe->tellPresets ("import", safe->proc.importUserPreset (c.getResult(), true), true);
+        });
+        return true;
+    }
+    else if (action == "export")
+    {
+        UserPreset preset;
+        if (! UserPresets::find (scope, name, preset)) { text = "That preset is no longer in your presets folder."; ok = false; }
+        else
+        {
+            juce::WeakReference<Bridge> safe (this);
+            chooser = std::make_unique<juce::FileChooser> ("Export the preset", juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile (preset.name + UserPresets::kExtension),
+                                                           juce::String ("*") + UserPresets::kExtension);
+            chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [safe, preset] (const juce::FileChooser& c)
+            {
+                if (safe == nullptr || c.getResult() == juce::File()) return;
+                const auto done = UserPresets::exportTo (preset, c.getResult());
+                safe->tellPresets ("export", done.wasOk() ? "Exported \"" + preset.name + "\". Anyone with the plugin can load that file with Import." : done.getErrorMessage(), done.wasOk());
+            });
+            return true;
+        }
+    }
+    else if (action == "folder")
+    {
+        auto folder = UserPresets::folder().getChildFile (scope);
+        folder.createDirectory();
+        folder.revealToUser();
+        text = "Your presets folder is open.";
+    }
     else return refuse ("presets", "unknown presets action");
 
     auto* o = new juce::DynamicObject();

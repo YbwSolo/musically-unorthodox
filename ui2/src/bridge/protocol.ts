@@ -166,9 +166,9 @@ export type Call =
   | { op: 'view'; page: PageId }
   | { op: 'action'; name: 'comp.auto' | 'key.find' | 'reverb.fit' | 'tone.fit' | 'eq.reset'; ref?: number }
   | { op: 'ab' }
-  | { op: 'mastering'; action: 'status' | 'start' | 'finish' | 'cancel' | 'restyle' | 'undo' | 'beMaster' | 'refStart' | 'refFinish' | 'refClear' | 'compare'; mode?: number }
+  | { op: 'mastering'; action: 'status' | 'start' | 'finish' | 'cancel' | 'restyle' | 'undo' | 'beMaster' | 'refStart' | 'refFinish' | 'refFile' | 'refClear' | 'compare'; mode?: number }
   | { op: 'session'; action: 'list' | 'balance' | 'back' | 'trim'; slot?: number; db?: number }
-  | { op: 'presets'; action: 'list' | 'apply' | 'save' | 'delete' | 'rename'; ref?: number; kind?: 'chain' | 'sound' | 'tool' | 'mine'; index?: number; scope?: string; name?: string; to?: string; replace?: boolean }
+  | { op: 'presets'; action: 'list' | 'apply' | 'save' | 'delete' | 'rename' | 'import' | 'export' | 'folder'; ref?: number; kind?: 'chain' | 'sound' | 'tool' | 'mine'; index?: number; scope?: string; name?: string; to?: string; replace?: boolean }
   | { op: 'assistant'; action: 'say' | 'keep' | 'putBack' | 'compare' | 'clear' | 'status' | 'context'; text?: string; on?: boolean }
   | ({ op: 'practice'; action: 'open' | 'close' | 'example' | 'capture' | 'play' | 'set' | 'picture'; ref?: number; name?: string; ring?: number; on?: boolean; picture?: boolean } & Partial<BoothSettings>)
   | { op: 'tutor'; action: 'install' | 'cancel' | 'remove' | 'refresh' }

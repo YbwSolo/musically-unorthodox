@@ -1,5 +1,6 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 #include <functional>
 #include <map>
 #include <set>
@@ -132,6 +133,8 @@ private:
     unsigned int dynSeen = 0;
     bool dynPrimed = false;
     int talkVersion = -1;
+    std::unique_ptr<juce::FileChooser> chooser;       // the system's own file window, for a preset or a reference song
+    void tellPresets (const juce::String& action, const juce::String& text, bool ok);
     JUCE_DECLARE_WEAK_REFERENCEABLE (Bridge)
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Bridge)
 };

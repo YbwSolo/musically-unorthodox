@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { engine, usePresets, useSlowState } from '../bridge/engine'
+import { engine, usePresetNote, usePresets, useSlowState } from '../bridge/engine'
 
 type Kind = 'chain' | 'sound' | 'tool' | 'mine'
 interface Card { key: string; kind: Kind; index?: number; scope?: string; name: string; about: string; tag: string; shelf: string }
@@ -14,6 +14,8 @@ export function PresetsPage() {
   const [find, setFind] = useState('')
   const [picked, setPicked] = useState('')
   const [said, setSaid] = useState('')
+  const fileNote = usePresetNote()
+  useEffect(() => { if (fileNote) setSaid(fileNote.text) }, [fileNote?.at])
   const [name, setName] = useState('')
   const [renaming, setRenaming] = useState(false)
   useEffect(() => { void engine.presetCall({ action: 'list' }) }, [])
@@ -86,6 +88,7 @@ export function PresetsPage() {
             <div className="ask-keys">
               <button className="plate-button ask-keep" onClick={() => void load(card)}>Load</button>
               {card.kind === 'mine' && <button className="plate-button" onClick={() => { setRenaming(!renaming); setName(card.name) }}>Rename</button>}
+              {card.kind === 'mine' && <button className="plate-button" onClick={() => engine.presetFile('export', card.scope, card.name)}>Export</button>}
               {card.kind === 'mine' && <button className="plate-button" onClick={async () => { const a = await engine.presetCall({ action: 'delete', scope: card.scope, name: card.name }); setSaid(a?.text ?? ''); setPicked('') }}>Delete</button>}
             </div>
             {renaming && card.kind === 'mine' && (
@@ -103,7 +106,10 @@ export function PresetsPage() {
           </form>
         )}
         {said && <p className="preset-said" role="status">{said}</p>}
-        <p className="page-foot">Importing and exporting preset files is still in the classic interface. Presets saved there appear here.</p>
+        <div className="ask-keys preset-files">
+          <button className="plate-button" onClick={() => engine.presetFile('import')}>Import a preset file</button>
+          <button className="plate-button" onClick={() => engine.presetFile('folder')}>Open my presets folder</button>
+        </div>
       </aside>
     </div>
   )
