@@ -1,7 +1,8 @@
 # Third-party code and research sources
 
-This file lists every piece of outside code in Musically Unorthodox and every open-source project studied for it.
-It is kept up to date with each build. Licences were read from each repository's own licence file on the date shown,
+This file lists the outside code in Musically Unorthodox and every open-source project studied for it. It was started
+on 2026-11-30 and the first table is not complete yet: the fonts, the build tools and the language-model helper
+still have to be added with their licences. Licences were read from each repository's own licence file on the date shown,
 not from memory.
 
 ## Code that ships inside the plugin
