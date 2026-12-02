@@ -71,7 +71,7 @@ struct CheckItem
 //        -> doubler + harmony + shift (side by side, all hearing the clean voice) -> phone -> lo-fi -> motion -> chop
 //        -> delay -> reverb -> stereo -> output -> [tracks: peak guard] [master: auto trim -> maximizer] -> metering
 /** 1 = every build up to 2.0. 2 = bells and shelves that keep their shape to the top of the range; 8x oversampled saturation.
-    3 = the gate no longer lifts sound that sits just under its threshold. 4 = the tube saturation is one smooth curve. */
+    3 = the gate no longer lifts sound that sits just under its threshold. 4 = the tube saturation is one smooth curve; the de-esser acts on esses, not on anything bright. */
 static constexpr int kEngineNewest = 4;
 
 class MUProcessor : public juce::AudioProcessor,

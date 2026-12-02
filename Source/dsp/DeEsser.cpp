@@ -18,6 +18,7 @@ void DeEsser::reset()
     for (auto& ch : lpFilters) for (auto& f : ch) f = {};
     for (auto& ch : hpFilters) for (auto& f : ch) f = {};
     envelope = 0.0f; gainDb = 0.0f;
+    wideEnvelope = 0.0f; usualShareDb = -15.0f;
     grMeter.store (0.0f);
 }
 
@@ -67,17 +68,36 @@ void DeEsser::process (juce::AudioBuffer<float>& buffer) noexcept
     const float gRel = std::exp (-1.0f / (float) (fs * 0.060));
     float minGain = 0.0f;
     float top = loudest.load (std::memory_order_relaxed);
+    const bool byShare = settings.design >= 2;
+    // what is usual for this voice is learnt quickly downwards and slowly upwards, so it settles on the sung
+    // parts and a run of esses does not drag it up
+    const float shareDown = 1.0f - std::exp (-1.0f / (float) (fs * 0.4)), shareUp = 1.0f - std::exp (-1.0f / (float) (fs * 3.0));
 
     for (int i = 0; i < n; ++i)
     {
-        float det = 0.0f;
+        float det = 0.0f, wide = 0.0f;
         for (int c = 0; c < ch; ++c)
-            det = juce::jmax (det, std::abs (detFilters[(size_t) c].run (buffer.getSample (c, i), detCoeffs)));
+        {
+            const float x = buffer.getSample (c, i);
+            det = juce::jmax (det, std::abs (detFilters[(size_t) c].run (x, detCoeffs)));
+            wide = juce::jmax (wide, std::abs (x));
+        }
         envelope = det > envelope ? att * envelope + (1.0f - att) * det : rel * envelope + (1.0f - rel) * det;
         if (det > top) top = det;
         const float lvl = juce::Decibels::gainToDecibels (envelope, -120.0f);
         const float over = lvl - settings.thresholdDb;
-        const float target = over > 0.0f ? -juce::jmin (settings.rangeDb, over * 1.5f) : 0.0f;
+        float target = over > 0.0f ? -juce::jmin (settings.rangeDb, over * 1.5f) : 0.0f;
+        if (byShare)
+        {
+            wideEnvelope = wide > wideEnvelope ? att * wideEnvelope + (1.0f - att) * wide : rel * wideEnvelope + (1.0f - rel) * wide;
+            const float wideLvl = juce::Decibels::gainToDecibels (wideEnvelope, -120.0f);
+            const float shareDb = lvl - wideLvl;                 // how much of the sound is around the ess frequency
+            if (wideLvl > -60.0f) usualShareDb += (shareDb - usualShareDb) * (shareDb < usualShareDb ? shareDown : shareUp);
+            // An ess by this voice's own standard: nothing at 6 dB above its usual share, everything at 11 dB above.
+            // Or an ess by any standard: a sound that is nearly all top end (within 4 dB of the whole signal) is
+            // treated as one whatever is usual, so a track that is bright all the time (cymbals) is still controlled.
+            target *= juce::jmax (juce::jlimit (0.0f, 1.0f, (shareDb - usualShareDb - 6.0f) / 5.0f), juce::jlimit (0.0f, 1.0f, (shareDb + 8.0f) / 4.0f));
+        }
         gainDb = target < gainDb ? gAtt * gainDb + (1.0f - gAtt) * target : gRel * gainDb + (1.0f - gRel) * target;
         minGain = juce::jmin (minGain, gainDb);
         const float g = juce::Decibels::decibelsToGain (gainDb);

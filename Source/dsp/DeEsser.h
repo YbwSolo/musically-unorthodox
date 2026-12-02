@@ -11,10 +11,22 @@ struct DeEsserSettings
     float thresholdDb = -30.0f;
     float rangeDb = 6.0f;
     bool splitBand = true;   // true: only the highs are pulled; false: whole signal ducks
+    // 1 = as every build up to engine 3: anything loud enough around the ess frequency is turned down.
+    // 2 = engine 4: it also has to be an ess. See the note on the class.
+    int design = 1;
 };
 
 // Sibilance controller. Detector is a band-pass around the ess frequency; in split mode the signal goes
 // through a Linkwitz-Riley crossover (sums flat) so only the top end is attenuated.
+//
+// Up to engine 3 the only question asked was "is it loud around the ess frequency?". On a real vocal the
+// answer is yes for a bright vowel nearly as often as for an ess (measured on a raw rap vocal: the esses' band
+// level had a median of -33 dB, the vowels' -37, with wide overlap), so a de-esser set to take 6 dB off the
+// esses also took 4 dB of top end off the sung words. What does tell them apart is how much of the sound is top
+// end: on the same vocal the band sat 4 dB under the whole signal on esses and 15 dB under it on vowels.
+// From engine 4 the de-esser measures that share, learns what is normal for this voice as it plays (so an EQ
+// in front of it does not fool it), and acts only when the share stands well above normal. The threshold and
+// range mean what they did.
 class DeEsser
 {
 public:
@@ -38,6 +50,7 @@ private:
     std::array<Biquad, 2> detFilters;
     std::array<std::array<Biquad, 2>, 2> lpFilters, hpFilters;   // Linkwitz-Riley 4th order: two cascaded Butterworth stages per side
     float envelope = 0.0f, gainDb = 0.0f;
+    float wideEnvelope = 0.0f, usualShareDb = -15.0f;      // engine 4: the whole signal's level, and the band's usual share of it for this voice
     std::atomic<float> grMeter { 0.0f };
     std::atomic<float> loudest { 0.0f };
 };

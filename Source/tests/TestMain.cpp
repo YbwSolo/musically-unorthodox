@@ -3259,6 +3259,57 @@ int main()
                "silence " + juce::String (hush.getMagnitude (0, (int) fs / 2, (int) fs / 2), 7) + ", level change " + juce::String (kept, 2) + " dB at 9 dB of drive");
     }
 
+    // ---- engine 4: the de-esser also asks whether the sound is an ess
+    {
+        const int vowelLen = (int) (1.5 * fs), essLen = (int) (0.4 * fs);
+        auto make = [&] (bool vowel, bool ess, int essSeconds = 0)
+        {
+            const int len = (vowel ? vowelLen : 0) + (ess ? (essSeconds > 0 ? (int) (essSeconds * fs) : essLen) : 0);
+            juce::AudioBuffer<float> b (2, len); b.clear();
+            juce::Random rng (11);
+            float hp = 0.0f, prev = 0.0f;
+            for (int i = 0; i < len; ++i)
+            {
+                float v;
+                if (vowel && i < vowelLen) v = 0.3f * (float) std::sin (juce::MathConstants<double>::twoPi * 220.0 * i / fs) + 0.04f * (float) std::sin (juce::MathConstants<double>::twoPi * 6500.0 * i / fs);   // a bright sung note
+                else { const float w = rng.nextFloat() * 2.0f - 1.0f; hp = 0.6f * (hp + w - prev); prev = w; v = 0.25f * hp; }                                                                                  // hiss: an ess
+                b.setSample (0, i, v); b.setSample (1, i, v);
+            }
+            return b;
+        };
+        auto run = [&] (juce::AudioBuffer<float> b, int design)
+        {
+            DeEsser d; d.prepare (fs, 512, 2);
+            DeEsserSettings st; st.enabled = true; st.freqHz = 6500.0f; st.thresholdDb = -40.0f; st.rangeDb = 10.0f; st.splitBand = true; st.design = design;
+            d.setSettings (st);
+            for (int start = 0; start < b.getNumSamples(); start += 512)
+            {
+                juce::AudioBuffer<float> v (b.getArrayOfWritePointers(), 2, start, juce::jmin (512, b.getNumSamples() - start));
+                d.process (v);
+            }
+            return b;
+        };
+        // the level of the 6.5 kHz part of the sung note, and of the hiss, before and after
+        auto topOfNote = [&] (const juce::AudioBuffer<float>& b)
+        {
+            double re = 0.0, im = 0.0; const int from = (int) (0.6 * fs), n = (int) (0.8 * fs);
+            for (int i = 0; i < n; ++i) { const double p = juce::MathConstants<double>::twoPi * 6500.0 * (from + i) / fs; re += b.getSample (0, from + i) * std::cos (p); im += b.getSample (0, from + i) * std::sin (p); }
+            return (float) (20.0 * std::log10 (2.0 * std::sqrt (re * re + im * im) / n + 1.0e-12));
+        };
+        const auto song = make (true, true);
+        const auto old = run (song, 1), now = run (song, 2);
+        const float noteOld = topOfNote (old) - topOfNote (song), noteNow = topOfNote (now) - topOfNote (song);
+        auto essLevel = [&] (const juce::AudioBuffer<float>& b, int from, int n) { return juce::Decibels::gainToDecibels (b.getRMSLevel (0, from, n)); };
+        const int essFrom = vowelLen + (int) (0.1 * fs), essN = (int) (0.25 * fs);
+        const float essOld = essLevel (old, essFrom, essN) - essLevel (song, essFrom, essN), essNow = essLevel (now, essFrom, essN) - essLevel (song, essFrom, essN);
+        const auto cymbals = make (false, true, 8);
+        const auto cymbalsNow = run (cymbals, 2);
+        const float bright = essLevel (cymbalsNow, (int) (7.0 * fs), (int) (0.9 * fs)) - essLevel (cymbals, (int) (7.0 * fs), (int) (0.9 * fs));
+        check (noteOld < -6.0f && noteNow > -1.0f && essOld < -5.0f && essNow < -5.0f && bright < -5.0f,
+               "Engine 4 de-esser: the bright top of a sung note is left alone where engine 3 took it down, an ess is still turned down as far, and a track that is all top end is still controlled",
+               "top of the note " + juce::String (noteOld, 1) + " dB then " + juce::String (noteNow, 1) + "; the ess " + juce::String (essOld, 1) + " then " + juce::String (essNow, 1) + "; eight seconds of hiss " + juce::String (bright, 1));
+    }
+
     // ---- Smart Stutter, first stage
     {
         const double fs = 48000.0;

@@ -64,7 +64,7 @@ int main (int argc, char** argv)
     else if (module == "deess")
     {
         deess.prepare (fs, block, 2);
-        DeEsserSettings s; s.enabled = true; s.freqHz = num ("freq", 6000.0f); s.thresholdDb = num ("thr", -30.0f); s.rangeDb = num ("range", 6.0f); s.splitBand = on ("split", true);
+        DeEsserSettings s; s.enabled = true; s.freqHz = num ("freq", 6000.0f); s.thresholdDb = num ("thr", -30.0f); s.rangeDb = num ("range", 6.0f); s.splitBand = on ("split", true); s.design = (int) num ("design", 1.0f);
         deess.setSettings (s);
     }
     else if (module == "tune")

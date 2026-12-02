@@ -198,6 +198,7 @@ void MUProcessor::pullParameters()
 
     DeEsserSettings d;
     d.enabled = pDsOn->load() > 0.5f; d.freqHz = pDsFreq->load(); d.thresholdDb = pDsThr->load(); d.rangeDb = pDsRange->load(); d.splitBand = pDsMode->load() < 0.5f;
+    d.design = engineVersion.load() >= 4 ? 2 : 1;
     deEsser.setSettings (d);
 
     SmootherSettings sm;

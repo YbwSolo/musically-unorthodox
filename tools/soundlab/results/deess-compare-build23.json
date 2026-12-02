@@ -1,0 +1,40 @@
+{
+ "matched_to": "esses 6 dB down in the 5 to 11 kHz band, on the same vocal",
+ "ess_frames": 150,
+ "voiced_frames": 535,
+ "frame_ms": 10,
+ "rows": [
+  {
+   "name": "MU de-esser, engine 3",
+   "set_by": "threshold, dB (range 10 dB, 6.5 kHz, split band)",
+   "setting": -37.459,
+   "ess_change_db": -6.0,
+   "vowel_top_change_db": -3.99,
+   "body_change_during_ess_db": -0.39,
+   "ess_spread_before_db": 9.27,
+   "ess_spread_after_db": 5.83
+  },
+  {
+   "name": "MU de-esser, engine 4",
+   "set_by": "threshold, dB (range 10 dB, 6.5 kHz, split band)",
+   "setting": -41.048,
+   "ess_change_db": -6.0,
+   "vowel_top_change_db": -1.2,
+   "body_change_during_ess_db": -0.4,
+   "ess_spread_before_db": 9.27,
+   "ess_spread_after_db": 6.43
+  },
+  {
+   "name": "Airwindows DeEss",
+   "set_by": "intensity (max de-ess and frequency at their defaults)",
+   "setting": 0.727,
+   "ess_change_db": -6.0,
+   "vowel_top_change_db": -0.76,
+   "body_change_during_ess_db": -2.41,
+   "ess_spread_before_db": 9.27,
+   "ess_spread_after_db": 4.3
+  }
+ ],
+ "what": "Open-source research, experiment 3 (build 23). MU's de-esser as it was up to engine 3 and as it is from engine 4, against Airwindows DeEss (MIT, transcribed for measurement only, not in the plugin). Every one set to take 6 dB off the esses of the same 12.6 s of a raw vocal (peaks at -6 dBFS; the recording is not in the repository). Frames of 10 ms are called an ess when the 5 to 11 kHz band is within 3 dB of the band below 3 kHz, and voiced when the low band is within 20 dB of its loudest and it is not an ess.",
+ "reading": "At the same amount of de-essing, the engine 3 de-esser also took 4.0 dB of top end off the sung parts: it only asks whether the band around the ess frequency is loud, and on this vocal bright vowels are nearly as loud there as esses. Airwindows DeEss, which reacts to the shape of the wave and not to a level, took 0.8 dB off them, but pulled the body of the voice down 2.4 dB under each ess. The engine 4 de-esser keeps MU's split band and adds a second question, how much of the sound is top end against what is usual for this voice: 1.2 dB off the sung parts, 0.4 dB off the body. Its own design; no Airwindows code is used. It evens the esses out a little less than engine 3 did (the spread between loud and typical esses goes from 9.3 dB to 6.4, against 5.8). Measured on one vocal only, and nobody has listened yet."
+}

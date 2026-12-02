@@ -21,6 +21,7 @@ No DSP from any project below ships in the plugin yet.
 |---|---|---|---|
 | Airwindows, ClipOnly2 | The clipping algorithm, transcribed to Python to measure it against MU's clipper | `tools/soundlab/experiments/clip_compare.py` | MIT, Copyright (c) 2016 airwindows |
 | Airwindows, Density and PurestDrive | The two saturation algorithms, transcribed to Python to measure them against MU's saturator | `tools/soundlab/experiments/sat_compare.py` | MIT, Copyright (c) 2016 airwindows |
+| Airwindows, DeEss | The de-essing algorithm (one channel, without its added noise and dither), transcribed to Python to measure it against MU's de-esser | `tools/soundlab/experiments/deess_compare.py` | MIT, Copyright (c) 2016 airwindows |
 
 ## Projects studied (licence read 2026-11-30)
 
