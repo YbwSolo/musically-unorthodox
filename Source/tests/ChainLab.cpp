@@ -26,7 +26,7 @@ struct LabHead : juce::AudioPlayHead
 
 int main (int argc, char** argv)
 {
-    if (argc < 3) { std::printf ("usage: MUChainLab in.f32 out.f32 [preset=name] [gain=dB] [engine=n] [role=n] [listen=s] [set=id:value,...]\n"); return 2; }
+    if (argc < 3) { std::printf ("usage: MUChainLab in.f32 out.f32 [preset=name] [gain=dB] [engine=n] [role=n] [listen=s] [set=id:value,...] [stutter=from:to say=sentence;sentence]\n"); return 2; }
     juce::ScopedJuceInitialiser_GUI init;
     const double fs = 48000.0;
     const int block = 512;
@@ -50,10 +50,12 @@ int main (int argc, char** argv)
     juce::AudioBuffer<float> buffer (2, block);
     std::unique_ptr<juce::FileOutputStream> record;
     double compSum = 0.0, essSum = 0.0, gateSum = 0.0, compMax = 0.0; int blocks = 0;
+    bool followFile = false;                    // the song position is the place in the file (the stutter needs that)
     auto play = [&] (int from, int count)
     {
         for (int at = from; at < from + count; at += block)
         {
+            if (followFile) head.seconds = (double) at / fs;
             for (int i = 0; i < block; ++i) { const float s = in[(at + i) % len] * gain; buffer.setSample (0, i, s); buffer.setSample (1, i, s); }
             proc.processBlock (buffer, midi);
             if (record != nullptr)
@@ -65,6 +67,7 @@ int main (int argc, char** argv)
             head.seconds += (double) block / fs;
             proc.pumpAnalysis();
             proc.lateFitTick();
+            proc.stutterTick();
             if ((at / block) % 10 == 0) juce::MessageManager::getInstance()->runDispatchLoopUntil (1);
         }
         juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
@@ -87,6 +90,24 @@ int main (int argc, char** argv)
         else { std::printf ("no parameter called %s\n", id.toRawUTF8()); return 2; }
     }
     play (0, (int) (4.0 * fs));                 // long enough for every smoothed setting to arrive
+    juce::StringArray stutterSaid;
+    if (opt.containsKey ("stutter"))
+    {
+        // Smart Stutter, asked for the way a student would: the first sentence before the phrase plays, the rest after
+        const double a = opt["stutter"].upToFirstOccurrenceOf (":", false, false).getDoubleValue(), b = opt["stutter"].fromFirstOccurrenceOf (":", false, false).getDoubleValue();
+        auto sentences = juce::StringArray::fromTokens (opt["say"].isNotEmpty() ? opt["say"] : juce::String ("create a stutter on the first word"), ";", "");
+        auto& mu01 = proc.getAssistant();
+        followFile = true;
+        play (((int) (juce::jmax (0.0, a - 3.0) * fs) / block) * block, (int) (juce::jmin (3.0, a) * fs));
+        mu01.say (sentences[0]);
+        stutterSaid.add (mu01.turns().back().text);
+        play (((int) (a * fs) / block) * block, (int) ((b - a) * fs));
+        proc.stutterStop();
+        play (((int) (b * fs) / block) * block, block * 4);
+        proc.stutterTick(); mu01.tick();
+        stutterSaid.add (mu01.turns().back().text);
+        for (int i = 1; i < sentences.size(); ++i) { mu01.say (sentences[i]); stutterSaid.add (mu01.turns().back().text); }
+    }
     proc.resetMeters();
     juce::File out (argv[2]);
     out.deleteFile();
@@ -107,6 +128,13 @@ int main (int argc, char** argv)
     o->setProperty ("deess_reduction_avg_db", blocks > 0 ? essSum / blocks : 0.0);
     o->setProperty ("gate_reduction_avg_db", blocks > 0 ? gateSum / blocks : 0.0);
     o->setProperty ("fit_pending", proc.isFitPending());
+    if (! stutterSaid.isEmpty())
+    {
+        o->setProperty ("stutter_said", stutterSaid.joinIntoString (" | "));
+        o->setProperty ("stutter_run_starts_s", proc.getStutter().clipSongStart());
+        o->setProperty ("stutter_word_at_s", proc.getStutter().sliceSongStart());
+        o->setProperty ("stutter_sounds_found", (int) proc.getStutter().slices().size());
+    }
     o->setProperty ("comp_threshold", proc.getParam (ids::compThreshold));
     o->setProperty ("deess_threshold", proc.getParam (ids::dsThreshold));
     o->setProperty ("gate_threshold", proc.getParam (ids::gateThreshold));

@@ -200,7 +200,31 @@ try {
     await page.$$eval('.page-rail .rail-key', (k) => k.find((x) => x.textContent === 'Reverb')?.click()); await sleep(300)
     const shown = await page.$eval('.module-stage .module-title', (e) => e.textContent)
     const reverbControls = await page.$$eval('.module-stage .knob, .module-stage .switch, .module-stage .choice', (e) => e.length)
-    check('FX: nine tools on the rail, and the one chosen shows all its controls', tools === 9 && shown === 'Reverb' && reverbControls >= 16, `${tools} tools; ${shown} with ${reverbControls} controls`)
+    check('FX: ten tools on the rail, and the one chosen shows all its controls', tools === 10 && shown === 'Reverb' && reverbControls >= 16, `${tools} tools; ${shown} with ${reverbControls} controls`)
+
+    // Smart Stutter: listen to a phrase, see it, pick another sound, change the run
+    await page.$$eval('.page-rail .rail-key', (k) => k.find((x) => x.textContent === 'Smart Stutter')?.click()); await sleep(300)
+    const stutEmpty = await page.$eval('.stut-screen', (e) => e.textContent)
+    const stutDisabled = await page.$$eval('.stut-keys .plate-button', (k) => k.filter((b) => b.disabled).length)
+    await page.$$eval('.stut-keys .plate-button', (k) => k.find((b) => b.textContent.startsWith('Listen'))?.click()); await sleep(500)
+    const stutListening = await page.$eval('.stut-screen', (e) => e.textContent)
+    await page.waitForSelector('.stut-wave', { timeout: 8000 })
+    const stutBars = await page.$$eval('.stut-wave .stut-bar', (e) => e.length), stutFound = await page.$$eval('.stut-wave .stut-found', (e) => e.length)
+    const chosenAt = () => page.$eval('.stut-wave .stut-chosen', (e) => Number(e.getAttribute('x')))
+    const firstAt = await chosenAt()
+    await page.$$eval('.stut-wave .stut-found', (e) => e[2].dispatchEvent(new MouseEvent('click', { bubbles: true }))); await sleep(300)
+    const thirdAt = await chosenAt()
+    const runBefore = await page.$$eval('.stut-run-steps i', (e) => e.length)
+    await page.$$eval('.stut-row .segment-keys button', (k) => k.find((b) => b.textContent === '1/8')?.click()); await sleep(200)
+    const eighth = await page.$eval('.stut-row .segment-keys button[aria-pressed="true"]', (e) => e.textContent)
+    await page.focus('.stut-dials .knob[aria-label="Repeats"]')
+    for (let i = 0; i < 14; i++) await page.keyboard.press('ArrowUp')
+    await sleep(300)
+    const runAfter = await page.$$eval('.stut-run-steps i', (e) => e.length)
+    const stutSaid = await page.$eval('.stutter .module-note', (e) => e.textContent).catch(() => '')
+    check('Smart Stutter: an empty panel says what to do; listening shows the phrase with its sounds marked; another sound can be chosen and the run reshaped',
+      stutEmpty.includes('No phrase yet') && stutDisabled === 3 && stutListening.includes('Play the song') && stutBars === 160 && stutFound === 3 && thirdAt > firstAt + 100 && runBefore === 4 && eighth === '1/8' && runAfter > 4 && stutSaid.includes('chosen'),
+      `${stutBars} bars, ${stutFound} sounds, chosen moved from ${Math.round(firstAt)} to ${Math.round(thirdAt)}, ${runBefore} then ${runAfter} repeats; said: ${stutSaid.slice(0, 60)}`)
 
     // Learn: the booth plays, the lesson walks on, and a goal is met by what the tool did
     await go('Learn')

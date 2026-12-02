@@ -644,6 +644,15 @@ void Assistant::say (const juce::String& typed)
     talk.push_back (you);
     touch();
 
+    // Smart Stutter is asked for in its own sentences: "create a stutter on the first word", then "make it fade in"
+    if (aboutStutter (text, stutterTalked != 0 && juce::Time::getMillisecondCounter() - stutterTalked < 240000))
+    {
+        stutterTalked = juce::jmax ((juce::uint32) 1, juce::Time::getMillisecondCounter());
+        post (doStutter (text));
+        return;
+    }
+    stutterTalked = 0;
+
     auto reading = read (text, proc.commands.catalogue(), ! findings.empty(), offerToken != 0);
     {
         // "the bass" is another track only if there is one with the plugin on it; otherwise it is this track's own sound
@@ -1047,8 +1056,149 @@ juce::String Assistant::makeRoom()
 
 // Finish and mastering listen for a while before they change anything. When they are done, everything they changed
 // becomes one offer, the same as any other change: heard at once, compared, kept or put back.
+// ---- Smart Stutter
+bool Assistant::aboutStutter (const juce::String& text, bool recently)
+{
+    const auto c = normalise (text);
+    if (has (c, "\\bstutter")) return true;
+    if (! recently) return false;
+    return has (c, "\\b(repeats?|repetitions?)\\b") || has (c, "\\b(fade|fades|fading) (it |them )?in\\b")
+        || has (c, "\\b(it|them|that)\\b.*\\b(faster|slower|quicker|backwards|in reverse|reversed|left|right|rise|fall|climb|choppier|tighter|smoother|speed up)\\b")
+        || has (c, "\\b(first|second|third|fourth|fifth|last|next) (word|sound|syllable|one)\\b")
+        || has (c, "\\b(let me hear|play) (it|that|them)\\b") || has (c, "\\b(sixteenth|eighth|thirty.?second|16th|8th|32nd|triplet)s?( notes?)?\\b");
+}
+
+Assistant::StutterAsk Assistant::readStutter (const juce::String& text, StutterSettings& s)
+{
+    StutterAsk ask;
+    const auto c = normalise (text);
+    if (has (c, "\\b(remove|clear|delete|get rid of|lose|no more|take (off|away|out))\\b")) { ask.remove = true; return ask; }
+    if (has (c, "\\b(turn|switch) (it |that |the stutter )?off\\b") || has (c, "\\bstutter off\\b")) { s.on = false; ask.changed = true; ask.did.add ("switched off"); return ask; }
+    if (has (c, "\\b(turn|switch) (it |that |the stutter )?(back )?on\\b") || has (c, "\\bstutter (back )?on $")) { s.on = true; ask.changed = true; ask.did.add ("switched on"); }
+
+    static const char* ordinals[] = { "first", "second", "third", "fourth", "fifth", "sixth" };
+    for (int i = 0; i < 6; ++i)
+        if (has (c, (std::string ("\\b") + ordinals[i] + " (word|sound|syllable|one)\\b").c_str())) ask.word = i;
+    if (has (c, "\\b(last|final) (word|sound|syllable|one)\\b")) ask.word = -1;
+    ask.capture = has (c, "\\b(capture|record|listen|new phrase|another (phrase|word|part)|different (phrase|word|part)|start again|again from)\\b");
+    ask.hear = has (c, "\\b(let me hear|hear|play|audition|preview)\\b") && ! has (c, "\\b(create|make|add|put|build)\\b");
+
+    auto set = [&] (const juce::String& what) { ask.changed = true; ask.did.add (what); };
+    // fading in
+    if (has (c, "\\b(no fade|without (a |the )?fade|do(n't| not) fade|(same|full|one) (level|volume)|all (at )?(the )?same (level|volume))\\b")) { s.fadeIn = 0.0f; set ("every repeat at the same level"); }
+    else if (has (c, "\\b(fade|fades|fading|faded) (it |them )?in\\b") || has (c, "\\b(gradually|build(s|ing)? up|swell|grow(s|ing)?|get(s|ting)? louder|creep(s)? in)\\b"))
+    { s.fadeIn = has (c, kSlight) ? 0.5f : 1.0f; set ("the repeats grow from quiet to full"); }
+    // speeding up
+    if (has (c, "\\b(even|steady|same speed|do(n't| not) speed|no speed ?up|straight)\\b")) { s.speedUp = 0.0f; set ("evenly spaced"); }
+    else if (has (c, "\\b(last|end|final|later)\\b.*\\b(faster|quicker|speed)") || has (c, "\\b(speeds? up|speeding up|accelerat\\w*|gets? faster|faster and faster|roll)\\b"))
+    { s.speedUp = has (c, kSlight) ? 0.5f : 1.0f; set (s.speedUp > 0.75f ? "the last repeats twice, then four times as fast" : "the last repeats twice as fast"); }
+    else if (has (c, "\\b(faster|quicker)\\b")) { s.stepBeats = juce::jmax (1.0f / 32.0f, s.stepBeats * 0.5f); set ("each repeat half as long"); }
+    else if (has (c, "\\bslower\\b")) { s.stepBeats = juce::jmin (2.0f, s.stepBeats * 2.0f); set ("each repeat twice as long"); }
+    // left and right
+    if (has (c, "\\b(centre|center|middle|mono|no pan(ning)?)\\b")) { s.spread = 0.0f; set ("in the centre"); }
+    else if (has (c, "\\bleft\\b.*\\bright\\b") || has (c, "\\bright\\b.*\\bleft\\b") || has (c, "\\b(side to side|ping ?pong|pan(ned|ning|s)?|bounc\\w*|wide|stereo)\\b"))
+    { s.spread = has (c, kSlight) ? 0.5f : 1.0f; set ("the repeats alternate left and right, starting on the left"); }
+    // backwards
+    if (has (c, "\\b(forwards?|normal way|not (reversed|backwards)|un-?reverse)\\b")) { s.reverse = false; set ("played forwards"); }
+    else if (has (c, "\\b(revers\\w*|backwards?)\\b")) { s.reverse = true; set ("the repeats played backwards"); }
+    // pitch
+    if (has (c, "\\b(no pitch|same pitch|flat|without (the )?pitch)\\b")) { s.pitchRise = 0.0f; set ("at the word's own pitch"); }
+    else if (has (c, "\\bpitch\\w* (it |them )?(up|rise|rising|climb\\w*)\\b") || has (c, "\\b(ris(e|es|ing)|climb(s|ing)?)\\b")) { s.pitchRise = -7.0f; set ("starting a fifth below and climbing to the word"); }
+    else if (has (c, "\\bpitch\\w* (it |them )?(down|fall\\w*|drop\\w*)\\b") || has (c, "\\b(fall(s|ing)?|drop(s|ping)?) (in pitch|down)\\b")) { s.pitchRise = 7.0f; set ("starting a fifth above and falling to the word"); }
+    // how many, and how long
+    {
+        static const char* numbers[] = { "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve" };
+        std::smatch m;
+        if (std::regex_search (c, m, Rx ("\\b(\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve) (repeats?|times|repetitions?|stutters)\\b")))
+        {
+            int n = 0;
+            const auto w = m[1].str();
+            if (std::isdigit ((unsigned char) w[0])) n = std::atoi (w.c_str());
+            else for (int i = 0; i < 12; ++i) if (w == numbers[i]) n = i + 1;
+            if (n >= 1) { s.repeats = juce::jlimit (1, 16, n); set (juce::String (s.repeats) + (s.repeats == 1 ? " repeat" : " repeats")); }
+        }
+        else if (has (c, "\\b(more|extra|another) (repeats?|repetitions?)\\b") || has (c, "\\blonger\\b")) { s.repeats = juce::jmin (16, s.repeats + 2); set (juce::String (s.repeats) + " repeats"); }
+        else if (has (c, "\\b(fewer|less) (repeats?|repetitions?)\\b") || has (c, "\\bshorter\\b")) { s.repeats = juce::jmax (1, s.repeats - 2); set (juce::String (s.repeats) + (s.repeats == 1 ? " repeat" : " repeats")); }
+    }
+    {
+        float beats = 0.0f; const char* name = "";
+        if (has (c, "\\b(thirty.?second|32nd|1/32)")) { beats = 0.125f; name = "thirty-second notes"; }
+        else if (has (c, "\\b(sixteenth|16th|1/16)")) { beats = 0.25f; name = "sixteenth notes"; }
+        else if (has (c, "\\b(eighth|8th|1/8)")) { beats = 0.5f; name = "eighth notes"; }
+        else if (has (c, "\\b(quarter notes?|1/4|on the beat|every beat)")) { beats = 1.0f; name = "quarter notes"; }
+        if (beats > 0.0f) { const bool triplet = has (c, "\\btriplets?\\b"); s.stepBeats = triplet ? beats * 2.0f / 3.0f : beats; set (juce::String (name) + (triplet ? " as triplets" : "")); }
+        else if (has (c, "\\btriplets?\\b")) { s.stepBeats = 1.0f / 3.0f; set ("eighth-note triplets"); }
+    }
+    // level and length of each repeat
+    if (! has (c, "\\bget(s|ting)? louder\\b"))
+    {
+        if (has (c, "\\b(louder|turn (it|them|the stutter) up|more volume)\\b")) { s.levelDb = juce::jmin (6.0f, s.levelDb + 3.0f); set ("3 dB louder"); }
+        else if (has (c, "\\b(quieter|softer|turn (it|them|the stutter) down|less volume|too loud)\\b")) { s.levelDb = juce::jmax (-24.0f, s.levelDb - 3.0f); set ("3 dB quieter"); }
+    }
+    if (has (c, "\\b(choppier|choppy|tighter|staccato|clipped|gated)\\b")) { s.gate = 0.5f; set ("each repeat cut to half its step"); }
+    else if (has (c, "\\b(smoother|smooth|legato|joined|fuller)\\b")) { s.gate = 1.0f; set ("each repeat running into the next"); }
+    return ask;
+}
+
+juce::String Assistant::doStutter (const juce::String& text)
+{
+    auto settings = proc.getStutter().settings();
+    const auto ask = readStutter (text, settings);
+    auto& st = proc.getStutter();
+    if (ask.remove) { stutterAsked = false; return proc.stutterClear(); }
+    if (st.isCapturing())
+    {
+        if (has (normalise (text), "\\b(stop|that's it|thats it|done|enough|got it)\\b")) { proc.stutterStop(); return "Stopped listening. One moment."; }
+        return "I am still listening to the phrase. Stop the song when it has passed, and I will build the stutter.";
+    }
+    const bool make = has (normalise (text), "\\b(create|make|add|put|build|give|do|want|need|try)\\b.*\\bstutter") || has (normalise (text), "\\bstutter (on|the|my|this|that)\\b");
+    juce::StringArray said;
+    if (ask.changed) proc.stutterSet (settings);                    // kept even before there is a phrase, so "a stutter that fades in" works in one sentence
+    if (ask.capture || ((make || ask.word != -2) && ! st.hasCapture() && ! st.hasSlice()))
+    {
+        stutterAsked = true; stutterSeen = proc.getStutterNoteCount();
+        jobStarted = juce::Time::getMillisecondCounter();
+        said.add (proc.stutterCapture (ask.word == -2 ? 0 : ask.word).replace ("Listening.", "I need to hear the phrase first, so I am listening now."));
+        if (ask.changed) said.add ("It will have: " + ask.did.joinIntoString ("; ") + ".");
+        return said.joinIntoString (" ");
+    }
+    if (ask.word != -2 || (make && ! st.hasSlice()))
+    {
+        if (! st.hasCapture()) return "I only kept the one sound from the phrase I heard before. Say \"capture a new phrase\" and play the part of the song you want, and I can pick any word in it.";
+        said.add (proc.stutterChooseWord (ask.word == -2 ? 0 : ask.word));
+    }
+    else if (ask.changed)
+    {
+        if (! st.hasSlice()) return "Kept for the stutter: " + ask.did.joinIntoString ("; ") + ". There is no phrase yet: say \"create a stutter\" and play the part of the song you want.";
+        said.add ("Stutter changed: " + ask.did.joinIntoString ("; ") + ". " + proc.stutterSet (settings));
+    }
+    else if (make && st.hasSlice())
+    {
+        settings.on = true;
+        said.add ("The stutter is on. " + proc.stutterSet (settings) + " Say \"capture a new phrase\" to put it somewhere else.");
+    }
+    if (ask.hear && st.hasSlice()) { st.audition(); said.add ("Playing the run once now."); }
+    if (said.isEmpty())
+        return "With the stutter I can: pick the first, second or last sound of the phrase; fade the repeats in; speed up the last ones; send them left and right; play them backwards; "
+               "glide the pitch up or down to the word; change how many there are and how long each is (eighth, sixteenth, thirty-second notes, triplets); play it once; or remove it.";
+    return said.joinIntoString (" ");
+}
+
 void Assistant::jobTick()
 {
+    if (stutterAsked && proc.getStutterNoteCount() != stutterSeen)
+    {
+        stutterAsked = false; stutterSeen = proc.getStutterNoteCount();
+        stutterTalked = juce::jmax ((juce::uint32) 1, juce::Time::getMillisecondCounter());
+        post (proc.getStutterNote());
+    }
+    else if (stutterAsked && juce::Time::getMillisecondCounter() - jobStarted > 120000)
+    {
+        stutterAsked = false;
+        proc.stutterStop();
+        post ("I stopped listening for the stutter: nothing played for two minutes. Ask again when the song is ready to play.");
+    }
+
     const auto elapsed = juce::Time::getMillisecondCounter() - jobStarted;
     if (finishing)
     {
@@ -1104,7 +1254,7 @@ void Assistant::finishListening()
 
 void Assistant::tick()
 {
-    if (finishing || mastering) jobTick();
+    if (finishing || mastering || stutterAsked) jobTick();
     if (listening)
     {
         const auto elapsed = juce::Time::getMillisecondCounter() - listenStarted;

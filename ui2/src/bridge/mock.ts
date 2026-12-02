@@ -1,5 +1,5 @@
 import type { Backend } from './backend'
-import type { BoothPicture, BoothSettings, Call, EngineEvents, EqBand, EqState, Frame, Hello, PageId, ParamMeta, ParamValue, Practice, PresetList, SlowState, Talk, Turn } from './protocol'
+import type { BoothPicture, BoothSettings, Call, EngineEvents, EqBand, EqState, Frame, Hello, PageId, ParamMeta, ParamValue, Practice, PresetList, SlowState, Stutter, Talk, Turn } from './protocol'
 
 // A pretend engine for working on the page in an ordinary browser and for the automated browser check.
 // It answers the same messages the plugin does and plays an imaginary beat. None of this is in the plugin's
@@ -36,6 +36,19 @@ export function createMockBackend(mode: string): Backend {
   const mockTracks = showcase ? allTracks : allTracks.slice(0, 1)
   let mockAb = 0
   const mockDone: string[] = []
+  // a pretend captured phrase: three sounds, the middle one chosen
+  const mockWave = (): number[] => Array.from({ length: 160 }, (_, i) => {
+    const t = (i / 160) * 3
+    const word = (at: number, len: number) => (t >= at && t < at + len ? Math.exp(-(t - at) * 4) * (0.55 + 0.4 * Math.abs(Math.sin(i * 1.7))) : 0)
+    return Math.round(Math.max(word(0.5, 0.3), word(1.2, 0.42), word(2.0, 0.28)) * 1000) / 1000
+  })
+  const mockStutter: Stutter = {
+    capturing: false, waiting: false, seconds: showcase ? 3 : 0, max: 8, have: showcase, slice: showcase, placed: showcase,
+    wave: showcase ? mockWave() : [], found: showcase ? [{ start: 0.49, length: 0.3 }, { start: 1.19, length: 0.42 }, { start: 1.99, length: 0.28 }] : [],
+    chosen: showcase ? { start: 1.19, length: 0.42 } : { start: 0, length: 0 }, songAt: 31.19, runSeconds: 0.625, bpm: 96,
+    settings: { on: showcase, repeats: 4, step: 0.25, gate: 0.85, fade: 0.6, speed: 0, pitch: 0, spread: 0, reverse: false, level: 0 },
+  }
+  let mockCaptureTimer = 0
   const mockMaster = { master: showcase, stage: 0, reference: false, referenceName: '', seconds: 0, need: 20, check: 30, canUndo: false, measured: false, compare: 0,
                        detected: [] as string[], processing: [] as string[], left: [] as string[], notes: [] as string[], report: [] as string[] }
   const defaults = [[80, 0], [200, -2.5], [450, 0], [900, 1.5], [2500, 0], [4200, 3], [8000, 0], [12000, 2]]
@@ -297,6 +310,29 @@ export function createMockBackend(mode: string): Backend {
         else if (c.action === 'undo') { mockMaster.stage = 0; mockMaster.canUndo = false }
         else if (c.action === 'compare') mockMaster.compare = c.mode ?? 0
         send('mu:mastering', { ...mockMaster })
+        break
+      }
+      case 'stutter': {
+        const m = mockStutter
+        const say = (text: string) => send('mu:note', { name: 'stutter', text })
+        const pick = (i: number) => { m.chosen = { ...m.found[i] }; m.slice = true; m.settings.on = true; say(`Sound ${i + 1} of ${m.found.length} is chosen. ${m.settings.repeats} repeats, ending where the sound begins at ${(30 + m.chosen.start).toFixed(2)} s into the song. (Browser preview: nothing is heard here.)`) }
+        if (c.action === 'capture') {
+          m.capturing = true; m.waiting = true; m.seconds = 0; m.have = false
+          say('Listening. Play the song through the phrase, then stop it (or press Stop listening).')
+          window.clearInterval(mockCaptureTimer)
+          mockCaptureTimer = window.setInterval(() => {
+            m.seconds = Math.min(3, m.seconds + 0.2)
+            if (m.seconds >= 3) { window.clearInterval(mockCaptureTimer); m.capturing = false; m.waiting = false; m.have = true; m.placed = true; m.wave = mockWave(); m.found = [{ start: 0.49, length: 0.3 }, { start: 1.19, length: 0.42 }, { start: 1.99, length: 0.28 }]; pick(0) }
+            send('mu:stutter', JSON.parse(JSON.stringify(m)))
+          }, 200)
+        }
+        else if (c.action === 'stop') { window.clearInterval(mockCaptureTimer); m.capturing = false; m.waiting = false }
+        else if (c.action === 'word' && m.found.length) pick(Math.min(m.found.length - 1, c.word! < 0 ? m.found.length - 1 : c.word!))
+        else if (c.action === 'slice' && m.have) { m.chosen = { start: c.start ?? 0, length: c.length ?? 0.2 }; m.slice = true; m.settings.on = true }
+        else if (c.action === 'set') { const { op: _o, action: _a, word: _w, start: _s, length: _l, ...rest } = c; Object.assign(m.settings, rest) }
+        else if (c.action === 'audition') say('Playing the run once. (Browser preview: nothing is heard here.)')
+        else if (c.action === 'clear') { m.have = false; m.slice = false; m.wave = []; m.found = []; m.seconds = 0; m.settings.on = false; say('The stutter is removed.') }
+        send('mu:stutter', JSON.parse(JSON.stringify(m)))
         break
       }
       case 'session': {

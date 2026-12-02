@@ -5,6 +5,7 @@ import { Module } from '../hw/Module'
 import { ToolScope } from '../hw/Scope'
 import { ChordGrid, NoteKeys } from '../hw/Notes'
 import { MasteringPanel } from './MasteringPanel'
+import { StutterPanel } from './StutterPanel'
 import { FxOrder } from './FxOrder'
 import { CLASSIC_ONLY, type Group, type Tool } from './spec'
 
@@ -98,6 +99,7 @@ export function ModulesPage({ page, tools }: { page: string; tools: Tool[] }) {
       <Module key={t.id} title={t.title} power={t.power} tools={action(t)} className="module-stage">
         <p className="module-about">{t.about}</p>
         {t.panel === 'mastering' && <MasteringPanel />}
+        {t.panel === 'stutter' && <StutterPanel />}
         {!t.panel && <Display tool={t} />}
         <div className="stage-controls" hidden={!!t.panel} data-fill={count(t) <= 6 || undefined}>
           <Groups groups={t.groups} size={count(t) <= 3 ? 'lg' : t.groups.length > 3 || count(t) > 14 ? 'sm' : 'md'} />

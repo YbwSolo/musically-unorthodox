@@ -1,4 +1,5 @@
 #pragma once
+#include "../dsp/Stutter.h"
 #include <juce_core/juce_core.h>
 #include <vector>
 #include "../analysis/TonalAnalysis.h"
@@ -107,6 +108,12 @@ public:
     juce::String sayFromElsewhere (const juce::String& text, const juce::String& from);
     /** what the model wrote, checked: unknown steps and shapes are dropped, nothing here touches a control */
     static Reading readModel (const juce::String& json, const juce::StringArray& commandIds);
+    /** true when the sentence is about Smart Stutter. recently: a stutter was being talked about a moment ago,
+        so "make it fade in" and "make the last repeats faster" are about it too. */
+    static bool aboutStutter (const juce::String& text, bool recently);
+    /** what a stutter sentence asks for, applied to these settings. Returns what changed, in words. For the tests. */
+    struct StutterAsk { int word = -2; bool capture = false, remove = false, hear = false, changed = false; juce::StringArray did; };
+    static StutterAsk readStutter (const juce::String& text, StutterSettings& settings);
     static juce::String schema (const juce::StringArray& commandIds);
     juce::String prompt() const;              // everything the model is told before it reads a sentence
 
@@ -118,6 +125,10 @@ private:
     void jobTick();
     void mixAfterListening();                 // the middle of a mix pass: the findings go in, then Finish takes over
     juce::String makeRoom();
+    juce::String doStutter (const juce::String& text);
+    bool stutterAsked = false;                // a capture was started from here: its result is said when it arrives
+    int stutterSeen = 0;
+    juce::uint32 stutterTalked = 0;           // when a stutter was last talked about
     juce::String onTrack (const Step&);       // a request about another track: its level is moved here, anything else is read there
     void rememberLevels();
     std::vector<std::vector<std::pair<int, float>>> levelUndo;     // each track's trim before a change made from here                  // applies the findings about other tracks covering this one                           // Finish and mastering take a while: this collects them when they are done

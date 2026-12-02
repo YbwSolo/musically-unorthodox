@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { engine, useTalk } from '../bridge/engine'
 
-const STARTERS = ['Mix this vocal for me', 'Analyse my vocal', 'Make it brighter', 'More presence', 'Warmer', 'Less reverb', 'Give me a drill vocal', 'Make it sound like a telephone']
+const STARTERS = ['Mix this vocal for me', 'Analyse my vocal', 'Make it brighter', 'More presence', 'Warmer', 'Less reverb', 'Give me a drill vocal', 'Make it sound like a telephone', 'Create a stutter on the first word']
 // what is one press away under the conversation: the usual next thing to say
 const AFTER_OFFER = ['More', 'Too much', 'Brighter', 'Warmer', 'More presence', 'Less reverb']
 const ANY_TIME = ['Mix this vocal for me', 'Analyse my vocal', 'Brighter', 'Warmer', 'More presence', 'Louder', 'Undo']

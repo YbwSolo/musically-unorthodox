@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <map>
+#include "dsp/Stutter.h"
 #include "state/FxOrder.h"
 #include "state/ParameterIDs.h"
 #include "state/ParameterLayout.h"
@@ -158,6 +159,23 @@ public:
     // MU 2.0: the practice booth lessons play through (its own tools and settings: nothing of the mix is touched),
     // and MU-01's conversation, kept here so it is still there when the window is closed and opened again
     learn::PracticeBooth& getBooth() { return booth; }
+    // ---- Smart Stutter (message thread). The engine is dsp/Stutter; these are the things the page and MU-01 ask of it.
+    Stutter& getStutter() { return stutter; }
+    /** starts listening to a phrase. word: which sound to pick when it has been heard (0 the first, -1 the last). */
+    juce::String stutterCapture (int word = 0);
+    juce::String stutterStop();
+    /** picks one of the sounds found in the phrase (0 the first, -1 the last) and builds the run for it */
+    juce::String stutterChooseWord (int word);
+    /** picks a stretch of the phrase by hand, in seconds from its start */
+    juce::String stutterChoose (double startSeconds, double lengthSeconds);
+    juce::String stutterSet (const StutterSettings&);
+    juce::String stutterClear();
+    /** what happened since the last call (a capture finished, a run was built), for the page and MU-01 to say */
+    const juce::String& getStutterNote() const noexcept { return stutterNote; }
+    int getStutterNoteCount() const noexcept { return stutterNotes; }
+    bool isStutterWaiting() const noexcept { return stutterWaiting; }
+    /** looks at a capture that has just ended, and keeps the run in step with the song's tempo. Run by the plugin's own timer. */
+    void stutterTick();
     static constexpr float kFitHeardSeconds = 4.0f;      // how much of a performance a level is trusted from
     bool isFitPending() const { return fitPending; }
     void lateFitTick();                                  // called from the timer; the labs call it themselves
@@ -416,6 +434,11 @@ private:
     float fitPendingMark = 0.0f;
     juce::String fitNote;
     learn::PracticeBooth booth;
+    Stutter stutter;
+    bool stutterWaiting = false;        // a capture is running or has just ended and has not been looked at yet
+    int stutterWord = 0;
+    juce::String stutterNote;
+    int stutterNotes = 0;
     std::unique_ptr<assist::Assistant> assistant;
     VocalProbe vocalProbe;                        // what Finish measures a track's output by
     VocalSpace vocalSpace;

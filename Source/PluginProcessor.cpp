@@ -107,6 +107,7 @@ void MUProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
     const int ch = juce::jmax (1, getTotalNumOutputChannels());
     lessonSound.prepare (sampleRate);
     booth.prepare (sampleRate, samplesPerBlock);
+    stutter.prepare (sampleRate);
     loudness.prepare (sampleRate, samplesPerBlock, ch);
     mixMeter.prepare (sampleRate, samplesPerBlock, ch);
     inMeter.prepare (sampleRate, samplesPerBlock, ch);
@@ -508,6 +509,9 @@ void MUProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
         }
 
         if (! trimFirst) applySmoothedGain (trimGain);
+        // Smart Stutter: hears the track as it leaves the chain (so its repeats sound like the mixed vocal) and adds
+        // its run of repeats just before the word they lead into. Before the peak guard, which then covers it too.
+        stutter.process (buffer, playing, haveTime, seconds);
         guard.process (buffer);                        // tracks only: catches the odd peak before it leaves
         if (master) mixMeter.process (buffer);         // the mix as it arrives, before any mastering gain
         masterTrimGain.setTargetValue (juce::Decibels::decibelsToGain (master && ! bus->isLowLatency() ? masterTrimDb.load() : 0.0f));
@@ -607,6 +611,86 @@ void MUProcessor::pumpAnalysis()
 }
 
 // A preset that was loaded before enough of the track had been heard is fitted once it has been.
+// ---- Smart Stutter
+juce::String MUProcessor::stutterCapture (int word)
+{
+    if (stutter.isCapturing()) return "Already listening.";
+    stutterWord = word;
+    stutterWaiting = true;
+    stutter.startCapture();
+    return "Listening. Play the song through the phrase, then stop it (or press Stop listening). I keep up to "
+         + juce::String (juce::roundToInt (Stutter::kMaxCaptureSeconds)) + " seconds.";
+}
+
+juce::String MUProcessor::stutterStop()
+{
+    if (! stutter.isCapturing()) return {};
+    stutter.stopCapture();
+    return {};
+}
+
+juce::String MUProcessor::stutterChooseWord (int word)
+{
+    if (! stutter.hasCapture()) return "There is no phrase captured yet.";
+    if (stutter.slices().empty()) stutter.detect();
+    const auto& found = stutter.slices();
+    if (found.empty()) return "I could not find where a sound begins in that phrase: it may have been too quiet. Mark the sound by hand on the waveform.";
+    const int at = word < 0 ? (int) found.size() - 1 : juce::jmin (word, (int) found.size() - 1);
+    stutter.chooseSlice (found[(size_t) at].start, found[(size_t) at].length);
+    auto s = stutter.settings();
+    s.on = true;
+    const auto said = stutter.build (s, hostBpm.load());
+    const char* which[] = { "first", "second", "third", "fourth", "fifth", "sixth" };
+    return juce::String (word < 0 ? "The last" : at < 6 ? "The " + juce::String (which[at]) : "Sound " + juce::String (at + 1)) + " of " + juce::String ((int) found.size())
+         + (found.size() == 1 ? " sound" : " sounds") + " I found in the phrase is chosen"
+         + (word >= 0 && word > at ? " (there are only " + juce::String ((int) found.size()) + ")" : "") + ". " + said
+         + " These are places where the level jumps, not recognised words: if it picked the wrong spot, drag the markers on the waveform.";
+}
+
+juce::String MUProcessor::stutterChoose (double startSeconds, double lengthSeconds)
+{
+    if (! stutter.hasCapture()) return "There is no phrase captured yet.";
+    stutter.chooseSlice (startSeconds, lengthSeconds);
+    auto s = stutter.settings();
+    s.on = true;
+    return stutter.build (s, hostBpm.load());
+}
+
+juce::String MUProcessor::stutterSet (const StutterSettings& s)
+{
+    if (! stutter.hasSlice()) { stutter.build (s, hostBpm.load()); return "The settings are kept. Capture a phrase to hear them."; }
+    return stutter.build (s, hostBpm.load());
+}
+
+juce::String MUProcessor::stutterClear()
+{
+    stutterWaiting = false;
+    stutter.clear();
+    return "The stutter is removed.";
+}
+
+void MUProcessor::stutterTick()
+{
+    stutter.settle();
+    if (stutterWaiting && stutter.hasCapture())
+    {
+        stutterWaiting = false;
+        if (stutter.capturedSeconds() < 0.15) stutterNote = "I did not hear enough to work with. Try again with the song playing through the phrase.";
+        else { stutter.detect(); stutterNote = stutterChooseWord (stutterWord); }
+        ++stutterNotes;
+    }
+    else if (stutterWaiting && ! stutter.isBusy() && stutter.capturedSeconds() <= 0.0)
+    {
+        // stopped before any sound arrived (the host is not running audio)
+        stutterWaiting = false;
+        stutterNote = "Nothing reached the plugin while I was listening.";
+        ++stutterNotes;
+    }
+    // the song's tempo changed: the repeats are rebuilt to the new beat
+    else if (stutter.hasSlice() && stutter.builtAtBpm() > 0.0 && std::abs (stutter.builtAtBpm() - hostBpm.load()) > 0.01)
+        stutter.build (stutter.settings(), hostBpm.load());
+}
+
 void MUProcessor::lateFitTick()
 {
     if (! fitPending || inputProbe.getHeardSeconds() < kFitHeardSeconds + 1.0f) return;
@@ -629,6 +713,7 @@ void MUProcessor::timerCallback()
     lufsHistory.push (loudness.getShortTerm());
 
     lateFitTick();
+    stutterTick();
 
     RoleFeatures f;
     f.valid = spectrum.hasLongTerm() && loudness.isActive();
@@ -2798,6 +2883,7 @@ void MUProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("uiTabs", 8, nullptr);
     state.setProperty ("trimAfter", ! trimBeforeChain.load(), nullptr);
     state.setProperty ("engine", engineVersion.load(), nullptr);
+    if (const auto st = stutter.toState(); st.getSize() > 0) state.setProperty ("stutter", st, nullptr);
     // the level the master has arrived at, so that a project that is opened again (or bounced straight away)
     // starts at that level and does not have to find it again over the first seconds of the song
     if (isMasterInstance() && std::abs (masterTrimDb.load()) > 0.001f)
@@ -2825,6 +2911,10 @@ void MUProcessor::setStateInformation (const void* data, int sizeInBytes)
             autoBalanceMode = (bool) tree.getProperty ("autoBalanceMode", false);
             // a song saved before the 2.0 engine has no figure here: it keeps the engine it was mixed on
             engineVersion.store (juce::jlimit (1, kEngineNewest, (int) tree.getProperty ("engine", 1)));
+            // the stutter: its chosen sound and where it sits in the song come back with the song
+            if (const auto* saved = tree.getProperty ("stutter").getBinaryData(); saved != nullptr && saved->getSize() > 0)
+                stutter.fromState (saved->getData(), saved->getSize(), hostBpm.load());
+            else stutter.clear();
             // A song saved before these controls existed was tuned without them: keep it that way.
             bool hasSlides = false;
             for (int i = 0; i < tree.getNumChildren(); ++i) hasSlides = hasSlides || tree.getChild (i).getProperty ("id").toString() == ids::tuneSlides;

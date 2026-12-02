@@ -431,6 +431,36 @@ static int bridgeChecks()
                    "Mastering assistant: refused on a track with the reason, starts once the plugin is the master, will not decide before it has heard enough, and stops when told", tooSoon.substring (0, 90));
         }
 
+        // ---- build 20: Smart Stutter
+        {
+            events.clear();
+            const bool asked = bridge.handle (call ({ { "op", "stutter" }, { "action", "status" } })) && ! (bool) last (mu2::ev::stutter)["have"] && (double) last (mu2::ev::stutter)["max"] == Stutter::kMaxCaptureSeconds;
+            bridge.handle (call ({ { "op", "stutter" }, { "action", "capture" } }));
+            const bool listening = (bool) last (mu2::ev::stutter)["capturing"] && last (mu2::ev::note)["text"].toString().contains ("Listening");
+            run (2.0);
+            bridge.tick (0.25);
+            const bool counting = (double) last (mu2::ev::stutter)["seconds"] > 1.5;
+            bridge.handle (call ({ { "op", "stutter" }, { "action", "stop" } }));
+            run (0.1);
+            proc->stutterTick();
+            events.clear();
+            bridge.tick (0.25);
+            const auto told = last (mu2::ev::note)["text"].toString();
+            const auto got = last (mu2::ev::stutter);
+            const bool phrase = (bool) got["have"] && (bool) got["slice"] && (bool) got["placed"] && got["wave"].size() == 160 && got["found"].size() >= 1 && (bool) got["settings"]["on"] && (double) got["runSeconds"] > 0.1;
+            bridge.handle (call ({ { "op", "stutter" }, { "action", "set" }, { "repeats", 6 }, { "spread", 1.0 }, { "step", 0.5 }, { "reverse", true } }));
+            const auto set = last (mu2::ev::stutter)["settings"];
+            const bool changed = (int) set["repeats"] == 6 && (double) set["spread"] == 1.0 && (double) set["step"] == 0.5 && (bool) set["reverse"] && std::abs ((double) last (mu2::ev::stutter)["runSeconds"] - 1.5) < 0.01;
+            bridge.handle (call ({ { "op", "stutter" }, { "action", "slice" }, { "start", 0.4 }, { "length", 0.25 } }));
+            const bool byHand = std::abs ((double) last (mu2::ev::stutter)["chosen"]["start"] - 0.4) < 0.002 && std::abs ((double) last (mu2::ev::stutter)["chosen"]["length"] - 0.25) < 0.002;
+            const bool heard = bridge.handle (call ({ { "op", "stutter" }, { "action", "audition" } }));
+            bridge.handle (call ({ { "op", "stutter" }, { "action", "clear" } }));
+            const bool gone = ! (bool) last (mu2::ev::stutter)["have"] && ! (bool) last (mu2::ev::stutter)["slice"];
+            check (asked && listening && counting && phrase && changed && byHand && heard && gone && ! bridge.handle (call ({ { "op", "stutter" }, { "action", "explode" } })),
+                   "Smart Stutter: the page starts a capture and follows it, is told what was found, changes the run, marks the sound by hand, plays it and removes it; an unknown request is refused",
+                   told.substring (0, 110));
+        }
+
         // ---- build 17: A/B, and help text with every parameter
         {
             const float thr = proc->getParam (ids::compThreshold);

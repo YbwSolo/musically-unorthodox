@@ -132,6 +132,7 @@ set(MU_DSP_SOURCES
     Source/dsp/ColourFX.cpp
     Source/dsp/KeyFinder.cpp
     Source/dsp/TuneGraph.cpp
+    Source/dsp/Stutter.cpp
     Source/analysis/ReverbAdvisor.cpp
     Source/analysis/TonalAnalysis.cpp
     Source/analysis/MasterEngine.cpp

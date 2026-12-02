@@ -1,4 +1,5 @@
 // Console test runner for the DSP and balance engine. Build target: MUTests.
+#include "../dsp/Stutter.h"
 #include "../dsp/LevelProbe.h"
 #include "../dsp/VocalProbe.h"
 #include "../dsp/Saturator.h"
@@ -3174,6 +3175,109 @@ int main()
         const float deepNew = through (2, -70.0f), deepOld = through (1, -70.0f), openNew = through (2, -40.0f), openOld = through (1, -40.0f);
         check (worstNew < 0.1f && worstOld > 6.0f && near (deepNew, deepOld, 0.05f) && near (deepNew, -20.0f, 0.3f) && near (openNew, 0.0f, 0.05f) && near (openOld, 0.0f, 0.05f),
                "Engine 3: a closed gate never turns sound up (it used to lift what sat just under the threshold), and is otherwise unchanged", curve);
+    }
+
+    // ---- Smart Stutter, first stage
+    {
+        const double fs = 48000.0;
+        auto phrase = [&]
+        {
+            std::vector<float> v ((size_t) (3.0 * fs), 0.0f);
+            const double words[3][2] = { { 0.5, 0.25 }, { 1.2, 0.30 }, { 2.0, 0.20 } };
+            for (auto& w : words)
+                for (int i = 0; i < (int) (w[1] * fs); ++i)
+                    v[(size_t) (w[0] * fs) + (size_t) i] = 0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * i / fs) * juce::jmin (1.0f, (float) i / 240.0f) * juce::jmin (1.0f, (float) ((int) (w[1] * fs) - i) / 2400.0f);
+            return v;
+        };
+        Stutter st;
+        st.prepare (fs);
+        st.setCaptureForTest (phrase(), 10.0);
+        st.detect();
+        const auto& found = st.slices();
+        const bool three = found.size() == 3 && std::abs (found[0].start - 0.5) < 0.02 && std::abs (found[1].start - 1.2) < 0.02 && std::abs (found[2].start - 2.0) < 0.02
+                           && found[1].length > 0.2 && found[1].length < 0.45;
+        check (three, "Stutter: the starts of three separate sounds in a captured phrase are found, each within 20 ms",
+               juce::String ((int) found.size()) + " found" + (found.size() == 3 ? ", at " + juce::String (found[0].start, 3) + ", " + juce::String (found[1].start, 3) + ", " + juce::String (found[2].start, 3) + " s" : juce::String()));
+
+        if (found.size() == 3)
+        {
+            st.chooseSlice (found[1].start, found[1].length);
+            StutterSettings set; set.on = true; set.repeats = 4; set.stepBeats = 0.25f; set.fadeIn = 1.0f; set.spread = 1.0f; set.gate = 0.9f;
+            const auto said = st.build (set, 120.0);
+            const double step = 0.125;
+            auto rms = [&] (const std::vector<float>& v, int k) { double sum = 0.0; const int a = (int) (k * step * fs), n = (int) (step * fs); for (int i = 0; i < n && a + i < (int) v.size(); ++i) sum += (double) v[(size_t) (a + i)] * v[(size_t) (a + i)]; return std::sqrt (sum / n); };
+            const auto& L = st.clipLeft(); const auto& R = st.clipRight();
+            const bool timed = std::abs (st.clipSeconds() - 0.5) < 0.001 && std::abs (st.clipSongStart() - (10.0 + found[1].start - 0.5)) < 0.001;
+            const bool sides = rms (L, 0) > 0.001 && rms (R, 0) < 1.0e-6 && rms (R, 1) > 0.001 && rms (L, 1) < 1.0e-6;
+            const bool grows = rms (L, 0) < rms (R, 1) && rms (R, 1) < rms (L, 2) && rms (L, 2) < rms (R, 3) && rms (R, 3) < 0.5 * 0.7072;
+            check (timed && sides && grows, "Stutter: four sixteenth-note repeats end exactly where the word begins, grow from quiet towards full, and alternate left and right when spread",
+                   said + " levels " + juce::String (rms (L, 0), 3) + ", " + juce::String (rms (R, 1), 3) + ", " + juce::String (rms (L, 2), 3) + ", " + juce::String (rms (R, 3), 3));
+
+            // in the song: silent until its place, then the run, then silent again where the real word takes over
+            juce::AudioBuffer<float> block (2, 480);
+            double before = 0.0, during = 0.0, after = 0.0;
+            const double start = st.clipSongStart();
+            for (double t = start - 0.2; t < start + 0.9; t += 0.01)
+            {
+                block.clear();
+                st.process (block, true, true, t);
+                double e = 0.0; for (int i = 0; i < 480; ++i) e += std::abs (block.getSample (0, i)) + std::abs (block.getSample (1, i));
+                if (t < start - 0.011) before += e; else if (t > start + 0.5 + 0.001) after += e; else during += e;
+            }
+            block.clear(); st.process (block, false, true, start + 0.1);       // the song stopped: nothing
+            double stopped = 0.0; for (int i = 0; i < 480; ++i) stopped += std::abs (block.getSample (0, i));
+            check (before == 0.0 && after == 0.0 && during > 10.0 && stopped == 0.0, "Stutter: in the song the repeats are heard only in the half second before the word, and not at all when the song is stopped",
+                   "before " + juce::String (before, 3) + ", during " + juce::String (during, 1) + ", after " + juce::String (after, 3));
+
+            set.spread = 0.0f; set.speedUp = 1.0f; set.repeats = 5;
+            st.build (set, 120.0);
+            const bool halves = std::abs (st.clipSeconds() - 0.3125) < 0.001;
+            set.speedUp = 0.0f; set.repeats = 4; set.pitchRise = 0.0f;
+            st.build (set, 120.0);
+            const auto saved = st.toState();
+            Stutter again; again.prepare (fs);
+            again.fromState (saved.getData(), saved.getSize(), 120.0);
+            double worst = 0.0;
+            const bool sameSize = again.clipLeft().size() == st.clipLeft().size();
+            if (sameSize) for (size_t i = 0; i < st.clipLeft().size(); ++i) worst = juce::jmax (worst, (double) std::abs (again.clipLeft()[i] - st.clipLeft()[i]));
+            check (halves && sameSize && worst < 0.0002 && std::abs (again.clipSongStart() - st.clipSongStart()) < 1.0e-6 && again.settings().on,
+                   "Stutter: speeding up goes in halves (full, half, quarter steps), and a saved song brings the same run back at the same place",
+                   "five repeats speeding up last " + juce::String (st.clipSeconds(), 4) + " s after rebuilding; largest difference after reloading " + juce::String (worst, 6));
+
+            // a capture made through the audio path, and a sound too close to the start of the song
+            Stutter live; live.prepare (fs);
+            live.startCapture();
+            for (int b = 0; b < 100; ++b) { for (int i = 0; i < 480; ++i) { block.setSample (0, i, 0.25f); block.setSample (1, i, 0.25f); } live.process (block, true, true, 5.0 + b * 0.01); }
+            const bool busy = live.isCapturing() && ! live.hasCapture();
+            live.stopCapture();
+            block.clear(); live.process (block, true, true, 6.0);
+            const bool got = live.hasCapture() && std::abs (live.capturedSeconds() - 1.0) < 0.001 && std::abs (live.captureSongStart() - 5.0) < 1.0e-9 && std::abs (live.captured()[100] - 0.25f) < 1.0e-6f;
+            Stutter early; early.prepare (fs);
+            early.setCaptureForTest (phrase(), -0.45);            // the word at 0.5 s of the capture is 0.05 s into the song
+            early.chooseSlice (0.5, 0.25);
+            StutterSettings e2; e2.on = true; e2.repeats = 4;
+            const auto noRoom = early.build (e2, 120.0);
+            check (busy && got && noRoom.contains ("no room") && early.clipSeconds() >= 0.0, "Stutter: a phrase is captured through the audio path with its place in the song, and a sound with no room before it is refused with the reason", noRoom.substring (0, 80));
+        }
+    }
+
+    // ---- Smart Stutter: a breath before the word is not a word, and a slow start is marked where it is heard
+    {
+        const double fs = 48000.0;
+        std::vector<float> v ((size_t) (3.0 * fs), 0.0f);
+        juce::Random rng (7);
+        // a breath: hiss above 2 kHz swelling over 300 ms, 12 dB under the voice
+        { float lp = 0.0f; for (int i = 0; i < (int) (0.3 * fs); ++i) { const float w = rng.nextFloat() * 2.0f - 1.0f; lp += 0.25f * (w - lp); v[(size_t) (0.4 * fs) + (size_t) i] = 0.12f * (w - lp) * (float) i / (float) (0.3 * fs); } }
+        // a word with a hard start, then one that swells in over 150 ms
+        for (int i = 0; i < (int) (0.3 * fs); ++i) v[(size_t) (0.9 * fs) + (size_t) i] = 0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 180.0 * i / fs) * juce::jmin (1.0f, (float) i / 200.0f) * juce::jmin (1.0f, (float) ((int) (0.3 * fs) - i) / 2400.0f);
+        for (int i = 0; i < (int) (0.5 * fs); ++i) v[(size_t) (1.8 * fs) + (size_t) i] = 0.5f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * i / fs) * juce::jmin (1.0f, (float) std::pow ((double) i / (0.15 * fs), 3.0)) * juce::jmin (1.0f, (float) ((int) (0.5 * fs) - i) / 2400.0f);
+        Stutter st; st.prepare (fs);
+        st.setCaptureForTest (v, 0.0);
+        st.detect();
+        const auto& found = st.slices();
+        const bool two = found.size() == 2 && std::abs (found[0].start - 0.9) < 0.02 && found[1].start > 1.84 && found[1].start < 1.95;
+        check (two, "Stutter: a breath before the first word is not counted as a sound, and a word that swells in is marked where it becomes audible, not where it leaves silence",
+               juce::String ((int) found.size()) + " found" + (found.size() >= 2 ? ", at " + juce::String (found[0].start, 3) + " and " + juce::String (found[1].start, 3) + " s (the breath is at 0.4, the words at 0.9 and 1.8)" : juce::String()));
     }
 
     // ---- the FX order: the 2.0 page packs it itself (ui2/src/pages/orderCode.ts), so the two must agree

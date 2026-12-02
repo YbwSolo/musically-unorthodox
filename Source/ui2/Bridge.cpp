@@ -18,6 +18,7 @@ juce::var object (std::initializer_list<std::pair<const char*, juce::var>> field
 
 // two decimals is finer than anything the page draws, and keeps the messages short
 double r2 (double v) { return std::isfinite (v) ? std::round (v * 100.0) / 100.0 : -120.0; }
+double r3 (double v) { return std::isfinite (v) ? std::round (v * 1000.0) / 1000.0 : 0.0; }
 
 bool isNumber (const juce::var& v) { return v.isInt() || v.isInt64() || v.isDouble(); }
 
@@ -386,6 +387,40 @@ bool Bridge::handle (const juce::var& message)
         return true;
     }
 
+    if (op == "stutter")
+    {
+        // Smart Stutter: capture a phrase, pick the sound to repeat, shape the run that leads into it.
+        const auto action = message["action"].toString();
+        auto& st = proc.getStutter();
+        juce::String text;
+        if (action == "capture") text = proc.stutterCapture (message["word"].isInt() ? (int) message["word"] : 0);
+        else if (action == "stop") proc.stutterStop();
+        else if (action == "word") text = proc.stutterChooseWord ((int) message["word"]);
+        else if (action == "slice")
+        {
+            if (! message["start"].isDouble() && ! message["start"].isInt()) return refuse (op, "no start");
+            text = proc.stutterChoose ((double) message["start"], (double) message["length"]);
+        }
+        else if (action == "set")
+        {
+            auto s = st.settings();
+            auto num = [&] (const char* key, float& into) { const auto v = message[key]; if (v.isDouble() || v.isInt()) into = (float) (double) v; };
+            if (message["on"].isBool()) s.on = (bool) message["on"];
+            if (message["reverse"].isBool()) s.reverse = (bool) message["reverse"];
+            if (message["repeats"].isInt() || message["repeats"].isDouble()) s.repeats = juce::roundToInt ((double) message["repeats"]);
+            num ("step", s.stepBeats); num ("gate", s.gate); num ("fade", s.fadeIn); num ("speed", s.speedUp);
+            num ("pitch", s.pitchRise); num ("spread", s.spread); num ("level", s.levelDb);
+            text = proc.stutterSet (s);
+        }
+        else if (action == "audition") { if (st.hasSlice()) st.audition(); else text = "There is nothing to play yet: capture a phrase first."; }
+        else if (action == "clear") text = proc.stutterClear();
+        else if (action != "status") return refuse (op, "unknown action");
+        if (text.isNotEmpty() && emit) emit (ev::note, object ({ { "name", "stutter" }, { "text", text } }));
+        if (emit) emit (ev::stutter, buildStutter());
+        sinceStutter = 0.0;
+        return true;
+    }
+
     if (op == "presets") return handlePresets (message);
     if (op == "practice") return handlePractice (message);
 
@@ -504,6 +539,19 @@ void Bridge::tick (double dt)
     const double specEvery = (showsEq || showsScope) ? 1.0 / 15.0 : (proc.getSettings().getInt ("ui2.bot", 1) != 0 ? 1.0 / 5.0 : 1.0e9);
     sinceMastering += dt;
     if (view == "master" && sinceMastering >= 0.25) { sinceMastering = 0.0; emit (ev::mastering, buildMastering()); }
+    sinceStutter += dt;
+    {
+        // while it listens the page follows it; when a capture has been looked at, the page is told once what was found
+        const bool busy = proc.getStutter().isBusy() || proc.isStutterWaiting();
+        if (proc.getStutterNoteCount() != stutterSeen)
+        {
+            stutterSeen = proc.getStutterNoteCount();
+            emit (ev::note, object ({ { "name", "stutter" }, { "text", proc.getStutterNote() } }));
+            emit (ev::stutter, buildStutter()); sinceStutter = 0.0;
+        }
+        else if ((busy || stutterWasBusy) && sinceStutter >= 0.2) { sinceStutter = 0.0; emit (ev::stutter, buildStutter()); }
+        stutterWasBusy = busy;
+    }
     sinceSession += dt;
     if (view == "overview" && sinceSession >= 0.5) { sinceSession = 0.0; emit (ev::session, buildSession()); }
     sinceSpec += dt;
@@ -682,6 +730,24 @@ juce::var Bridge::buildMastering() const
     o->setProperty ("detected", lines ("detected")); o->setProperty ("processing", lines ("processing")); o->setProperty ("left", lines ("left"));
     o->setProperty ("notes", lines ("notes")); o->setProperty ("report", lines ("report"));
     return o;
+}
+
+juce::var Bridge::buildStutter() const
+{
+    auto& st = proc.getStutter();
+    const auto& s = st.settings();
+    juce::Array<juce::var> wave, found;
+    const bool have = st.hasCapture();
+    if (have) for (const float v : st.overview (160)) wave.add (r3 (v));
+    if (have) for (auto& f : st.slices()) found.add (object ({ { "start", r3 ((float) f.start) }, { "length", r3 ((float) f.length) } }));
+    const auto chosen = st.chosen();
+    return object ({
+        { "capturing", st.isCapturing() }, { "waiting", proc.isStutterWaiting() }, { "seconds", r2 ((float) st.capturedSeconds()) }, { "max", Stutter::kMaxCaptureSeconds },
+        { "have", have }, { "slice", st.hasSlice() }, { "placed", st.isPlaced() }, { "wave", wave }, { "found", found },
+        { "chosen", object ({ { "start", r3 ((float) chosen.start) }, { "length", r3 ((float) chosen.length) } }) },
+        { "songAt", r2 ((float) st.sliceSongStart()) }, { "runSeconds", r3 ((float) st.clipSeconds()) }, { "bpm", r2 ((float) proc.getHostBpm()) },
+        { "settings", object ({ { "on", s.on }, { "repeats", s.repeats }, { "step", s.stepBeats }, { "gate", r2 (s.gate) }, { "fade", r2 (s.fadeIn) }, { "speed", r2 (s.speedUp) },
+                                { "pitch", r2 (s.pitchRise) }, { "spread", r2 (s.spread) }, { "reverse", s.reverse }, { "level", r2 (s.levelDb) } }) } });
 }
 
 juce::var Bridge::buildSession() const

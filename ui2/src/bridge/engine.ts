@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { connect, type Backend } from './backend'
-import { PROTOCOL, SILENT_FRAME, type BoothSettings, type Call, type CommandAnswer, type CommandRequest, type Dyn, type EqState, type Frame, type Hello, type Options, type CourseTrack, type Mastering, type PageId, type ParamMeta, type Session, type ParamValue, type Practice, type PresetList, type PresetsAnswer, type SlowState, type Spec, type Talk } from './protocol'
+import { PROTOCOL, SILENT_FRAME, type BoothSettings, type Call, type CommandAnswer, type CommandRequest, type Dyn, type EqState, type Frame, type Hello, type Options, type CourseTrack, type Mastering, type Stutter, type StutterSettings, type PageId, type ParamMeta, type Session, type ParamValue, type Practice, type PresetList, type PresetsAnswer, type SlowState, type Spec, type Talk } from './protocol'
 
 // What the page knows about the engine, kept in one place.
 //
@@ -80,6 +80,7 @@ class Engine {
     })
     b.on('mu:session', (s) => { this.session = s; this.notify('session') })
     b.on('mu:mastering', (m) => { this.mastering = m; this.notify('mastering') })
+    b.on('mu:stutter', (m) => { this.stutter = m; this.notify('stutter') })
     b.on('mu:course', (c) => { this.courses = c.tracks; this.lessonsDone = new Set(c.done ?? []); this.notify('courses'); this.notify('lessonsDone') })
     b.on('mu:presets', (a) => {
       this.presets = a.list; this.notify('presets')
@@ -218,6 +219,10 @@ class Engine {
   mastering: Mastering | null = null
   masteringCall(action: Extract<Call, { op: 'mastering' }>['action'], mode?: number) { this.send({ op: 'mastering', action, ...(mode !== undefined ? { mode } : {}) }) }
 
+  // ---- Smart Stutter
+  stutter: Stutter | null = null
+  stutterCall(action: Extract<Call, { op: 'stutter' }>['action'], more: Partial<StutterSettings> & { word?: number; start?: number; length?: number } = {}) { this.send({ op: 'stutter', action, ...more }) }
+
   // ---- the session: every track with the plugin on it
   session: Session | null = null
   sessionCall(action: 'list' | 'balance' | 'back' | 'trim', slot?: number, db?: number) { this.send({ op: 'session', action, ...(slot !== undefined ? { slot, db } : {}) }) }
@@ -278,6 +283,7 @@ export const usePresets = () => useKey('presets', () => engine.presets)
 export const usePresetNote = () => useKey('presetNote', () => engine.presetNote)
 export const useSession = () => useKey('session', () => engine.session)
 export const useMastering = () => useKey('mastering', () => engine.mastering)
+export const useStutter = () => useKey('stutter', () => engine.stutter)
 export const useCourses = () => useKey('courses', () => engine.courses)
 export const useLessonsDone = () => useKey('lessonsDone', () => engine.lessonsDone)
 export const useTalk = () => useKey('talk', () => engine.talk)

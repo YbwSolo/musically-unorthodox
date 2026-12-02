@@ -1951,6 +1951,113 @@ int main()
                "live peak " + juce::String (live, 3) + ", in a bounce " + juce::String (bounced, 6));
     }
 
+    // ---- Smart Stutter: asked for in words, captured from the song, placed before the word, kept with the song
+    {
+        TestHead songHead;
+        auto make2 = [&]
+        {
+            auto p = std::make_unique<MUProcessor>();
+            p->setPlayConfigDetails (2, 2, fs, block);
+            p->prepareToPlay (fs, block);
+            p->setPlayHead (&songHead);
+            p->setParam (ids::role, (float) Role::Vocal);
+            return p;
+        };
+        auto st = make2();
+        auto& a = st->getAssistant();
+        a.clear();
+        using mu::assist::Assistant;
+        const bool reads = Assistant::aboutStutter ("Create a stutter on the first word", false) && ! Assistant::aboutStutter ("Make it gradually fade in", false)
+                        && Assistant::aboutStutter ("Make it gradually fade in", true) && Assistant::aboutStutter ("Make the last repeats faster", true)
+                        && Assistant::aboutStutter ("Make the first repeat come from the left and the next from the right", true)
+                        && ! Assistant::aboutStutter ("make it brighter", true) && ! Assistant::aboutStutter ("turn the reverb down a bit", true) && ! Assistant::aboutStutter ("make it louder", true);
+        StutterSettings read1;
+        const auto ask1 = Assistant::readStutter ("create a stutter on the last word with eight repeats in thirty-second notes, backwards, pitching up", read1);
+        check (reads && ask1.word == -1 && read1.repeats == 8 && std::abs (read1.stepBeats - 0.125f) < 1.0e-6f && read1.reverse && read1.pitchRise < 0.0f,
+               "MU-01 knows which sentences are about the stutter (and which are not, even straight after one), and reads the word, the count, the note length, backwards and pitch from one sentence",
+               ask1.did.joinIntoString ("; "));
+
+        // the phrase: three separate sounds, the second at 31.2 s of the song
+        auto phraseAt = [&] (double t)
+        {
+            const double starts[3] = { 30.5, 31.2, 32.0 }, lengths[3] = { 0.25, 0.30, 0.20 };
+            for (int w = 0; w < 3; ++w)
+                if (t >= starts[w] && t < starts[w] + lengths[w])
+                {
+                    const double in = t - starts[w];
+                    return 0.3f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 220.0 * in) * juce::jmin (1.0f, (float) (in / 0.005)) * juce::jmin (1.0f, (float) ((lengths[w] - in) / 0.05));
+                }
+            return 0.0f;
+        };
+        juce::AudioBuffer<float> buf (2, block);
+        auto play = [&] (MUProcessor& p, double from, double to, bool withPhrase, std::vector<float>* out)
+        {
+            songHead.playing = true;
+            for (juce::int64 n = (juce::int64) (from * fs); n < (juce::int64) (to * fs); n += block)
+            {
+                songHead.seconds = (double) n / fs;
+                for (int i = 0; i < block; ++i) { const float s = withPhrase ? phraseAt ((double) (n + i) / fs) : 0.0f; buf.setSample (0, i, s); buf.setSample (1, i, s); }
+                p.processBlock (buf, midi);
+                if (out != nullptr) for (int i = 0; i < block; ++i) out->push_back (0.5f * (std::abs (buf.getSample (0, i)) + std::abs (buf.getSample (1, i))));
+            }
+        };
+        auto stop = [&] (MUProcessor& p) { songHead.playing = false; for (int i = 0; i < 4; ++i) { buf.clear(); p.processBlock (buf, midi); } };
+
+        a.say ("Create a stutter on the second word and make it fade in");
+        const bool listening = st->getStutter().isCapturing() && a.turns().back().text.containsIgnoreCase ("listening");
+        play (*st, 29.0, 33.0, true, nullptr);                  // a second of silence first: it must not be kept
+        stop (*st);
+        st->stutterTick(); a.tick();
+        auto& engine = st->getStutter();
+        const auto told = a.turns().back().text;
+        const double latency = (double) st->getLatencySamples() / fs;
+        const bool built = ! engine.isBusy() && engine.hasSlice() && engine.isPlaced() && engine.settings().on && engine.settings().fadeIn > 0.99f && engine.slices().size() == 3
+                        && std::abs (engine.clipSeconds() - 0.5) < 0.001 && std::abs (engine.sliceSongStart() - (31.2 + latency)) < 0.03 && engine.captureSongStart() > 30.3;
+        check (listening && built && told.containsIgnoreCase ("second of 3"),
+               "\"Create a stutter on the second word and make it fade in\": MU-01 listens while the song plays, stops when it stops, finds three sounds, picks the second and builds four sixteenth-note repeats that end where it begins",
+               told.substring (0, 150) + " | word at " + juce::String (engine.sliceSongStart(), 3) + " s (played at 31.2 + " + juce::String (latency * 1000.0, 1) + " ms of latency)");
+
+        a.say ("Make the last repeats faster");
+        const bool faster = engine.settings().speedUp > 0.99f;
+        a.say ("Make the first repeat come from the left and the next from the right");
+        const bool sides = engine.settings().spread > 0.99f && engine.settings().speedUp > 0.99f && engine.settings().fadeIn > 0.99f;
+        a.say ("make it brighter");                              // not about the stutter: it must not touch it
+        const bool untouched = engine.settings().spread > 0.99f && engine.hasSlice();
+        check (faster && sides && untouched, "\"Make the last repeats faster\" and \"make the first repeat come from the left and the next from the right\" change the stutter that was just made; \"make it brighter\" does not",
+               "speed up " + juce::String (engine.settings().speedUp, 1) + ", spread " + juce::String (engine.settings().spread, 1));
+
+        // in the song, on a silent track: nothing until the run starts, sound during it, nothing once the word would begin
+        a.say ("make the stutter even, in the centre");
+        std::vector<float> heard;
+        const double runStart = engine.clipSongStart(), runEnd = runStart + engine.clipSeconds();
+        play (*st, 30.0, 32.5, false, &heard);
+        const juce::int64 base = (juce::int64) (30.0 * fs);
+        double before = 0.0, during = 0.0, after = 0.0;
+        for (size_t i = 0; i < heard.size(); ++i)
+        {
+            const double t = (double) (base + (juce::int64) i) / fs;
+            if (t < runStart - 0.002) before += heard[i]; else if (t > runEnd + 0.002) after += heard[i]; else during += heard[i];
+        }
+        stop (*st);
+        check (before < 1.0e-3 && after < 1.0e-3 && during > 50.0, "Played back in the song with the track silent, the repeats are heard only in the half second that leads into the word",
+               "before " + juce::String (before, 4) + ", during " + juce::String (during, 1) + ", after " + juce::String (after, 4));
+
+        // saved with the song and reopened
+        juce::MemoryBlock saved;
+        st->getStateInformation (saved);
+        auto reopened = make2();
+        reopened->setStateInformation (saved.getData(), (int) saved.getSize());
+        auto& again = reopened->getStutter();
+        std::vector<float> heardAgain;
+        play (*reopened, runStart - 0.1, runEnd + 0.1, false, &heardAgain);
+        double sum = 0.0; for (const float v : heardAgain) sum += v;
+        stop (*reopened);
+        a.say ("remove the stutter");
+        check (again.hasSlice() && again.settings().on && std::abs (again.clipSongStart() - runStart) < 1.0e-6 && std::abs (sum - during) < during * 0.02 && ! engine.hasSlice() && saved.getSize() < 200000,
+               "The stutter is saved inside the song and plays the same when it is reopened; \"remove the stutter\" takes it away",
+               "saved song " + juce::String ((int) saved.getSize() / 1024) + " kB; heard " + juce::String (sum, 1) + " against " + juce::String (during, 1));
+    }
+
     // ---- tear down in a mixed order to exercise slot reuse
     beat.reset();
     check (master->getBus().getNumInstances() == 3, "Instance unregistered");

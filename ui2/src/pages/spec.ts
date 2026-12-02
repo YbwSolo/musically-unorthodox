@@ -7,7 +7,7 @@ import type { Scope } from '../hw/scopeSpec'
 export interface Group { label?: string; ids: string[]; bars?: boolean; notes?: string; chords?: string[] }
 export interface Tool { id: string; title: string; about: string; power?: string; groups: Group[]; scope?: Scope;
   /** a tool whose stage is a page of its own instead of a list of controls */
-  panel?: 'mastering'; action?: { name: 'key.find' | 'reverb.fit' | 'tone.fit' | 'comp.auto' | 'eq.reset'; label: string } }
+  panel?: 'mastering' | 'stutter'; action?: { name: 'key.find' | 'reverb.fit' | 'tone.fit' | 'comp.auto' | 'eq.reset'; label: string } }
 
 const range = (n: number, f: (i: number) => string) => Array.from({ length: n }, (_, i) => f(i))
 
@@ -46,6 +46,7 @@ export const FX: Tool[] = [
     groups: [{ ids: ['mdType', 'mdShape', 'mdSync', 'mdNote', 'mdRate', 'mdDepth', 'mdSmooth', 'mdMix'] }, { label: 'Drawn curve', ids: range(16, (i) => `mdP${i}`), bars: true }] },
   { id: 'chop', title: 'Chop', about: 'Cuts the sound in time with the song: an even pulse or a sixteen-step pattern.', power: 'chOn',
     groups: [{ ids: ['chMode', 'chRate', 'chDepth', 'chShape', 'chLength', 'chGate', 'chSwing'] }, { label: 'Pattern', ids: range(16, (i) => `chS${i}`), bars: true }] },
+  { id: 'stutter', title: 'Smart Stutter', about: 'Repeats the start of a word in time with the song, leading into the word itself.', panel: 'stutter', groups: [] },
 ]
 
 export const MASTER: Tool[] = [

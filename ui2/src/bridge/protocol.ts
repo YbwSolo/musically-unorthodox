@@ -69,6 +69,14 @@ export interface Mastering {
   master: boolean; stage: number; reference: boolean; referenceName: string; seconds: number; need: number; check: number; canUndo: boolean; measured: boolean; compare: number
   detected: string[]; processing: string[]; left: string[]; notes: string[]; report: string[]
 }
+/** Smart Stutter. step is the length of one repeat in beats; fade, speed and spread run 0 to 1; pitch is the semitones the first repeat starts away from the word. */
+export interface StutterSettings { on: boolean; repeats: number; step: number; gate: number; fade: number; speed: number; pitch: number; spread: number; reverse: boolean; level: number }
+export interface StutterSlice { start: number; length: number }
+/** wave: the loudest sample in each of its stretches of the captured phrase. found: where sounds begin (level jumps, not recognised words). placed: the phrase was captured with the song playing, so the run has a place in it. */
+export interface Stutter {
+  capturing: boolean; waiting: boolean; seconds: number; max: number; have: boolean; slice: boolean; placed: boolean
+  wave: number[]; found: StutterSlice[]; chosen: StutterSlice; songAt: number; runSeconds: number; bpm: number; settings: StutterSettings
+}
 /** every track in the song that has the plugin on it */
 export interface SessionTrack { slot: number; name: string; role: string; master: boolean; lufs: number; trim: number; playing: boolean; me: boolean }
 export interface Session { tracks: SessionTrack[] }
@@ -171,6 +179,7 @@ export type Call =
   | { op: 'ab' }
   | { op: 'course'; done?: string }
   | { op: 'mastering'; action: 'status' | 'start' | 'finish' | 'cancel' | 'restyle' | 'undo' | 'beMaster' | 'refStart' | 'refFinish' | 'refFile' | 'refClear' | 'compare'; mode?: number }
+  | ({ op: 'stutter'; action: 'status' | 'capture' | 'stop' | 'word' | 'slice' | 'set' | 'audition' | 'clear'; word?: number; start?: number; length?: number } & Partial<StutterSettings>)
   | { op: 'session'; action: 'list' | 'balance' | 'back' | 'trim'; slot?: number; db?: number }
   | { op: 'presets'; action: 'list' | 'apply' | 'save' | 'delete' | 'rename' | 'import' | 'export' | 'folder'; ref?: number; kind?: 'chain' | 'sound' | 'tool' | 'mine'; index?: number; scope?: string; name?: string; to?: string; replace?: boolean }
   | { op: 'assistant'; action: 'say' | 'keep' | 'putBack' | 'compare' | 'clear' | 'status' | 'context'; text?: string; on?: boolean }
@@ -192,6 +201,7 @@ export interface EngineEvents {
   'mu:presets': PresetsAnswer
   'mu:session': Session
   'mu:mastering': Mastering
+  'mu:stutter': Stutter
   'mu:course': { tracks: CourseTrack[]; done: string[] }
   'mu:note': { name: string; text: string; ref?: number }
   'mu:assistant': Talk
