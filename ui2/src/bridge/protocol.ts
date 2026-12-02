@@ -75,7 +75,7 @@ export interface StutterSlice { start: number; length: number }
 /** wave: the loudest sample in each of its stretches of the captured phrase. found: where sounds begin (level jumps, not recognised words). placed: the phrase was captured with the song playing, so the run has a place in it. */
 export interface Stutter {
   capturing: boolean; waiting: boolean; seconds: number; max: number; have: boolean; slice: boolean; placed: boolean
-  wave: number[]; found: StutterSlice[]; chosen: StutterSlice; songAt: number; runSeconds: number; bpm: number; settings: StutterSettings
+  wave: number[]; found: StutterSlice[]; chosen: StutterSlice; songAt: number; runSeconds: number; hits?: number; bpm: number; settings: StutterSettings
 }
 /** every track in the song that has the plugin on it */
 export interface SessionTrack { slot: number; name: string; role: string; master: boolean; lufs: number; trim: number; playing: boolean; me: boolean }

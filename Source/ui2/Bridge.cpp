@@ -745,7 +745,7 @@ juce::var Bridge::buildStutter() const
         { "capturing", st.isCapturing() }, { "waiting", proc.isStutterWaiting() }, { "seconds", r2 ((float) st.capturedSeconds()) }, { "max", Stutter::kMaxCaptureSeconds },
         { "have", have }, { "slice", st.hasSlice() }, { "placed", st.isPlaced() }, { "wave", wave }, { "found", found },
         { "chosen", object ({ { "start", r3 ((float) chosen.start) }, { "length", r3 ((float) chosen.length) } }) },
-        { "songAt", r2 ((float) st.sliceSongStart()) }, { "runSeconds", r3 ((float) st.clipSeconds()) }, { "bpm", r2 ((float) proc.getHostBpm()) },
+        { "songAt", r2 ((float) st.sliceSongStart()) }, { "runSeconds", r3 ((float) st.clipSeconds()) }, { "hits", st.runHits() }, { "bpm", r2 ((float) proc.getHostBpm()) },
         { "settings", object ({ { "on", s.on }, { "repeats", s.repeats }, { "step", s.stepBeats }, { "gate", r2 (s.gate) }, { "fade", r2 (s.fadeIn) }, { "speed", r2 (s.speedUp) },
                                 { "pitch", r2 (s.pitchRise) }, { "spread", r2 (s.spread) }, { "reverse", s.reverse }, { "level", r2 (s.levelDb) } }) } });
 }

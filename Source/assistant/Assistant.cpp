@@ -1091,7 +1091,7 @@ Assistant::StutterAsk Assistant::readStutter (const juce::String& text, StutterS
     // speeding up
     if (has (c, "\\b(even|steady|same speed|do(n't| not) speed|no speed ?up|straight)\\b")) { s.speedUp = 0.0f; set ("evenly spaced"); }
     else if (has (c, "\\b(last|end|final|later)\\b.*\\b(faster|quicker|speed)") || has (c, "\\b(speeds? up|speeding up|accelerat\\w*|gets? faster|faster and faster|roll)\\b"))
-    { s.speedUp = has (c, kSlight) ? 0.5f : 1.0f; set (s.speedUp > 0.75f ? "the last repeats twice, then four times as fast" : "the last repeats twice as fast"); }
+    { s.speedUp = has (c, kSlight) ? 0.5f : 1.0f; set (s.speedUp > 0.75f ? "a roll: the later steps played twice, then four times as fast, in the same time" : "the last steps played twice as fast"); }
     else if (has (c, "\\b(faster|quicker)\\b")) { s.stepBeats = juce::jmax (1.0f / 32.0f, s.stepBeats * 0.5f); set ("each repeat half as long"); }
     else if (has (c, "\\bslower\\b")) { s.stepBeats = juce::jmin (2.0f, s.stepBeats * 2.0f); set ("each repeat twice as long"); }
     // left and right
@@ -1115,10 +1115,10 @@ Assistant::StutterAsk Assistant::readStutter (const juce::String& text, StutterS
             const auto w = m[1].str();
             if (std::isdigit ((unsigned char) w[0])) n = std::atoi (w.c_str());
             else for (int i = 0; i < 12; ++i) if (w == numbers[i]) n = i + 1;
-            if (n >= 1) { s.repeats = juce::jlimit (1, 16, n); set (juce::String (s.repeats) + (s.repeats == 1 ? " repeat" : " repeats")); }
+            if (n >= 1) { s.repeats = juce::jlimit (1, 16, n); set (juce::String (s.repeats) + (s.repeats == 1 ? " step" : " steps") + " long"); }
         }
-        else if (has (c, "\\b(more|extra|another) (repeats?|repetitions?)\\b") || has (c, "\\blonger\\b")) { s.repeats = juce::jmin (16, s.repeats + 2); set (juce::String (s.repeats) + " repeats"); }
-        else if (has (c, "\\b(fewer|less) (repeats?|repetitions?)\\b") || has (c, "\\bshorter\\b")) { s.repeats = juce::jmax (1, s.repeats - 2); set (juce::String (s.repeats) + (s.repeats == 1 ? " repeat" : " repeats")); }
+        else if (has (c, "\\b(more|extra|another) (repeats?|repetitions?)\\b") || has (c, "\\blonger\\b")) { s.repeats = juce::jmin (16, s.repeats + 2); set (juce::String (s.repeats) + " steps long"); }
+        else if (has (c, "\\b(fewer|less) (repeats?|repetitions?)\\b") || has (c, "\\bshorter\\b")) { s.repeats = juce::jmax (1, s.repeats - 2); set (juce::String (s.repeats) + (s.repeats == 1 ? " step" : " steps") + " long"); }
     }
     {
         float beats = 0.0f; const char* name = "";

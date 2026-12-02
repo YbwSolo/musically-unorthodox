@@ -217,7 +217,7 @@ try {
     const runBefore = await page.$$eval('.stut-run-steps i', (e) => e.length)
     await page.$$eval('.stut-row .segment-keys button', (k) => k.find((b) => b.textContent === '1/8')?.click()); await sleep(200)
     const eighth = await page.$eval('.stut-row .segment-keys button[aria-pressed="true"]', (e) => e.textContent)
-    await page.focus('.stut-dials .knob[aria-label="Repeats"]')
+    await page.focus('.stut-dials .knob[aria-label="Steps"]')
     for (let i = 0; i < 14; i++) await page.keyboard.press('ArrowUp')
     await sleep(300)
     const runAfter = await page.$$eval('.stut-run-steps i', (e) => e.length)

@@ -18,11 +18,11 @@ namespace mu
 struct StutterSettings
 {
     bool on = false;
-    int repeats = 4;             // how many repeats before the original (1 to 16)
-    float stepBeats = 0.25f;     // the length of one repeat in beats: 0.25 is a sixteenth note
+    int repeats = 4;             // how many steps the run lasts before the original (1 to 16); one repeat in each unless speeding up
+    float stepBeats = 0.25f;     // the length of one step in beats: 0.25 is a sixteenth note
     float gate = 0.85f;          // how much of each step sounds (0.2 to 1)
     float fadeIn = 0.6f;         // 0 every repeat at full level; 1 the first one nearly silent, growing to full
-    float speedUp = 0.0f;        // 0 even; 1 the last repeats are a quarter of the length of the first
+    float speedUp = 0.0f;        // 0 even; 1 the later steps hold two repeats, then four: a roll, in the same time
     float pitchRise = 0.0f;      // semitones the first repeat starts away from the original: the run glides home
     float spread = 0.0f;         // 0 centre; 1 the repeats alternate hard left and right
     bool reverse = false;        // the repeats play backwards; the original is untouched
@@ -65,6 +65,8 @@ public:
     bool isPlaced() const noexcept { return slicePlaced; }
     double sliceSongStart() const noexcept { return sliceSongSeconds; }
     double builtAtBpm() const noexcept { return builtBpm; }
+    /** how many repeats the run that was built has in it (more than its steps when it speeds up) */
+    int runHits() const noexcept { return builtHits; }
 
     /** builds the run of repeats for the chosen slice at this tempo. Returns what it did, or why it could not. */
     juce::String build (const StutterSettings&, double bpm);
@@ -100,6 +102,7 @@ private:
     double sliceSongSeconds = 0.0;                    // where the chosen slice begins in the song
     bool slicePlaced = false;
     double builtBpm = 0.0;
+    int builtHits = 0;
     StutterSettings current;
 
     juce::SpinLock clipLock;

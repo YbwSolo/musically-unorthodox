@@ -11,11 +11,15 @@ describe('the run of repeats, as the page draws it', () => {
     expect(total).toBe(4)
     expect(runSeconds(base, 120)).toBeCloseTo(0.5, 6)
   })
-  it('speeds up in halves, the same way the engine builds it', () => {
-    // the engine's own test: five repeats at full speed-up last 0.3125 s at 120 BPM
+  it('speeds up as a roll that stays on the grid, the same way the engine builds it', () => {
+    // the engine's own test: five steps at full speed-up still last five sixteenths, and hold 1, 2, 2, 4 and 4 repeats
     const s = { ...base, repeats: 5, speed: 1 }
-    expect(runSteps(s).steps.map((r) => r.length)).toEqual([1, 0.5, 0.5, 0.25, 0.25])
-    expect(runSeconds(s, 120)).toBeCloseTo(0.3125, 6)
+    const { steps, total } = runSteps(s)
+    expect(total).toBe(5)
+    expect(steps.length).toBe(13)
+    expect(steps.map((r) => r.length)).toEqual([1, 0.5, 0.5, 0.5, 0.5, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25])
+    expect(steps[steps.length - 1].at + steps[steps.length - 1].length).toBeCloseTo(5, 9)
+    expect(runSeconds(s, 120)).toBeCloseTo(0.625, 6)
   })
   it('grows towards the word when faded in, and never reaches full before it', () => {
     const levels = runSteps({ ...base, fade: 1 }).steps.map((r) => r.level)

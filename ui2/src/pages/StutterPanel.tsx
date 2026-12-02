@@ -143,9 +143,9 @@ export function StutterPanel() {
       </div>
 
       <div className="module-controls stut-dials">
-        <SetDial label="Repeats" help="How many times the sound is repeated before the word itself." value={s.repeats} min={1} max={16} resetTo={4} snap={Math.round} text={(v) => `${Math.round(v)}`} onChange={(v, d) => set({ repeats: v }, d)} />
+        <SetDial label="Steps" help="How long the run lasts before the word, in steps of the note length chosen. One repeat in each step, unless it speeds up." value={s.repeats} min={1} max={16} resetTo={4} snap={Math.round} text={(v) => `${Math.round(v)}`} onChange={(v, d) => set({ repeats: v }, d)} />
         <SetDial label="Fade in" help="At 0 every repeat is as loud as the last. Turned up, the first repeats are quiet and they grow towards the word." value={s.fade} min={0} max={1} resetTo={0.6} text={(v) => `${Math.round(v * 100)} %`} onChange={(v, d) => set({ fade: v }, d)} />
-        <SetDial label="Speed up" help="Turned up, the last repeats are half as long, then a quarter: a roll into the word." value={s.speed} min={0} max={1} resetTo={0} snap={(v) => Math.round(v * 2) / 2} text={(v) => (v < 0.25 ? 'Even' : v < 0.75 ? 'x2 at the end' : 'x2 then x4')} onChange={(v, d) => set({ speed: v }, d)} />
+        <SetDial label="Speed up" help="Turned up, the later steps are played as two repeats, then four, in the same time: a roll into the word. The run stays the same length, on the grid." value={s.speed} min={0} max={1} resetTo={0} snap={(v) => Math.round(v * 2) / 2} text={(v) => (v < 0.25 ? 'Even' : v < 0.75 ? 'x2 at the end' : 'x2 then x4')} onChange={(v, d) => set({ speed: v }, d)} />
         <SetDial label="Pitch glide" help="Where the first repeat starts, in semitones away from the word. The repeats glide home, so the word itself is never changed." value={s.pitch} min={-12} max={12} from={0.5} resetTo={0} snap={Math.round} text={(v) => (Math.round(v) === 0 ? 'None' : `${v > 0 ? '+' : ''}${Math.round(v)} st`)} onChange={(v, d) => set({ pitch: v }, d)} />
         <SetDial label="Left / right" help="Turned up, the repeats alternate between the left and the right, starting on the left." value={s.spread} min={0} max={1} resetTo={0} text={(v) => `${Math.round(v * 100)} %`} onChange={(v, d) => set({ spread: v }, d)} />
         <SetDial label="Length" help="How much of each step sounds. Low is short and choppy; full runs each repeat into the next." value={s.gate} min={0.2} max={1} resetTo={0.85} text={(v) => `${Math.round(v * 100)} %`} onChange={(v, d) => set({ gate: v }, d)} />
@@ -157,7 +157,7 @@ export function StutterPanel() {
 
       {said && <p className="module-note" role="status">{said}</p>}
       <p className="module-about stut-about">
-        One repeat lasts {beatMs.toFixed(0)} ms at {m.bpm.toFixed(0)} BPM. The marks on the phrase are where the level jumps, not recognised words: drag the yellow edges if one is in the wrong place.
+        One step lasts {beatMs.toFixed(0)} ms at {m.bpm.toFixed(0)} BPM. The marks on the phrase are where the level jumps, not recognised words: drag the yellow edges if one is in the wrong place.
         The repeats are added by this plugin when the song plays through the word; the recording in your DAW is not changed.
       </p>
     </div>

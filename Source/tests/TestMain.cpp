@@ -3313,7 +3313,9 @@ int main()
 
             set.spread = 0.0f; set.speedUp = 1.0f; set.repeats = 5;
             st.build (set, 120.0);
-            const bool halves = std::abs (st.clipSeconds() - 0.3125) < 0.001;
+            // five steps of a sixteenth stay five steps long (on the grid); the roll is 1, 2, 2, 4 and 4 hits in them
+            const int onsets = st.runHits();
+            const bool halves = std::abs (st.clipSeconds() - 0.625) < 0.001 && onsets == 13;
             set.speedUp = 0.0f; set.repeats = 4; set.pitchRise = 0.0f;
             st.build (set, 120.0);
             const auto saved = st.toState();
@@ -3323,8 +3325,8 @@ int main()
             const bool sameSize = again.clipLeft().size() == st.clipLeft().size();
             if (sameSize) for (size_t i = 0; i < st.clipLeft().size(); ++i) worst = juce::jmax (worst, (double) std::abs (again.clipLeft()[i] - st.clipLeft()[i]));
             check (halves && sameSize && worst < 0.0002 && std::abs (again.clipSongStart() - st.clipSongStart()) < 1.0e-6 && again.settings().on,
-                   "Stutter: speeding up goes in halves (full, half, quarter steps), and a saved song brings the same run back at the same place",
-                   "five repeats speeding up last " + juce::String (st.clipSeconds(), 4) + " s after rebuilding; largest difference after reloading " + juce::String (worst, 6));
+                   "Stutter: speeding up keeps the run on the grid and plays the later steps as two hits, then four; a saved song brings the same run back at the same place",
+                   "five steps speeding up hold " + juce::String (onsets) + " repeats; largest difference after reloading " + juce::String (worst, 6));
 
             // a capture made through the audio path, and a sound too close to the start of the song
             Stutter live; live.prepare (fs);

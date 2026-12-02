@@ -232,16 +232,12 @@ juce::String Stutter::build (const StutterSettings& wanted, double bpm)
     builtBpm = bpm;
 
     const double step = (double) current.stepBeats * 60.0 / juce::jlimit (40.0, 300.0, bpm);
-    // Speeding up goes in halves, the way a drummer would play it: full steps, then half, then quarter.
-    auto stepOf = [&] (int k, int count) { return step * std::pow (0.5, std::round (2.0 * current.speedUp * (count > 1 ? (double) k / (count - 1) : 0.0))); };
+    // The run is `repeats` steps long and stays on the song's grid. Speeding up does what a drummer does with a
+    // roll: the later steps are played as two hits, then four, in the same time.
+    auto hitsIn = [&] (int k, int count) { return 1 << (int) std::lround (2.0 * current.speedUp * (count > 1 ? (double) k / (count - 1) : 0.0)); };
     int count = current.repeats;
-    double total = 0.0;
-    for (;; --count)
-    {
-        total = 0.0;
-        for (int k = 0; k < count; ++k) total += stepOf (k, count);
-        if (count <= 1 || ! slicePlaced || sliceSongSeconds - total >= 0.0) break;
-    }
+    while (count > 1 && slicePlaced && sliceSongSeconds - count * step < 0.0) --count;
+    const double total = count * step;
     juce::String note;
     if (slicePlaced && sliceSongSeconds - total < 0.0)
     {
@@ -250,35 +246,42 @@ juce::String Stutter::build (const StutterSettings& wanted, double bpm)
         clipLength.store (0);
         return "There is no room before this sound: it is too close to the start of the song for even one repeat.";
     }
-    if (count < current.repeats) note = " Only " + juce::String (count) + " fit before the start of the song.";
+    if (count < current.repeats) note = " Only " + juce::String (count) + " steps fit before the start of the song.";
+    int hits = 0;
+    for (int k = 0; k < count; ++k) hits += hitsIn (k, count);
+    builtHits = hits;
 
     const int length = (int) std::ceil (total * fs);
     std::vector<float> left ((size_t) length, 0.0f), right ((size_t) length, 0.0f);
     const float level = juce::Decibels::decibelsToGain (current.levelDb);
     const int source = (int) sliceAudio.size();
-    double at = 0.0;
+    int hit = 0;
     for (int k = 0; k < count; ++k)
     {
-        const double thisStep = stepOf (k, count);
-        const double ratio = std::pow (2.0, (double) current.pitchRise * (1.0 - (double) k / count) / 12.0);
-        const int sounding = juce::jmin ((int) (thisStep * current.gate * fs), (int) ((source - 2) / ratio));
-        const int begin = (int) std::llround (at * fs);
-        const float grow = (1.0f - current.fadeIn) + current.fadeIn * (float) std::pow ((double) (k + 1) / (count + 1), 1.5);
-        const float pan = (k % 2 == 0 ? -1.0f : 1.0f) * current.spread;
-        const float gl = level * grow * (pan > 0.0f ? 1.0f - pan : 1.0f), gr = level * grow * (pan < 0.0f ? 1.0f + pan : 1.0f);
-        const int in = juce::jmax (1, (int) (0.003 * fs)), out = juce::jmax (1, (int) (0.008 * fs));
-        for (int i = 0; i < sounding && begin + i < length; ++i)
+        const int inStep = hitsIn (k, count);
+        const double hitLength = step / inStep;
+        for (int j = 0; j < inStep; ++j, ++hit)
         {
-            const double p = i * ratio;
-            const int i0 = (int) p;
-            const float frac = (float) (p - i0);
-            const int a = current.reverse ? source - 1 - i0 : i0, b = current.reverse ? juce::jmax (0, a - 1) : juce::jmin (source - 1, a + 1);
-            const float s = sliceAudio[(size_t) juce::jlimit (0, source - 1, a)] * (1.0f - frac) + sliceAudio[(size_t) b] * frac;
-            const float env = juce::jmin (1.0f, (float) i / in) * juce::jmin (1.0f, (float) (sounding - 1 - i) / out);
-            left[(size_t) (begin + i)] += s * env * gl;
-            right[(size_t) (begin + i)] += s * env * gr;
+            const double ratio = std::pow (2.0, (double) current.pitchRise * (1.0 - (double) hit / hits) / 12.0);
+            const int sounding = juce::jmin ((int) (hitLength * current.gate * fs), (int) ((source - 2) / ratio));
+            const int begin = (int) std::llround ((k * step + j * hitLength) * fs);
+            const float grow = (1.0f - current.fadeIn) + current.fadeIn * (float) std::pow ((double) (hit + 1) / (hits + 1), 1.5);
+            const float pan = (hit % 2 == 0 ? -1.0f : 1.0f) * current.spread;
+            const float gl = level * grow * (pan > 0.0f ? 1.0f - pan : 1.0f), gr = level * grow * (pan < 0.0f ? 1.0f + pan : 1.0f);
+            const int in = juce::jlimit (1, juce::jmax (1, sounding / 4), (int) (0.003 * fs)), out = juce::jlimit (1, juce::jmax (1, sounding / 3), (int) (0.008 * fs));
+            const int span = juce::jmin (source - 1, (int) (sounding * ratio));            // backwards plays the same stretch of the word, end first
+            for (int i = 0; i < sounding && begin + i < length; ++i)
+            {
+                const double p = i * ratio;
+                const int i0 = (int) p;
+                const float frac = (float) (p - i0);
+                const int a = current.reverse ? span - i0 : i0, b = current.reverse ? juce::jmax (0, a - 1) : juce::jmin (source - 1, a + 1);
+                const float s = sliceAudio[(size_t) juce::jlimit (0, source - 1, a)] * (1.0f - frac) + sliceAudio[(size_t) juce::jlimit (0, source - 1, b)] * frac;
+                const float env = juce::jmin (1.0f, (float) i / in) * juce::jmin (1.0f, (float) (sounding - 1 - i) / out);
+                left[(size_t) (begin + i)] += s * env * gl;
+                right[(size_t) (begin + i)] += s * env * gr;
+            }
         }
-        at += thisStep;
     }
     {
         const juce::SpinLock::ScopedLockType lock (clipLock);
@@ -288,9 +291,9 @@ juce::String Stutter::build (const StutterSettings& wanted, double bpm)
     clipStartSeconds.store (sliceSongSeconds - total);
     clipOn.store (current.on && slicePlaced);
     if (! slicePlaced)
-        return juce::String (count) + (count == 1 ? " repeat" : " repeats") + " over " + juce::String (total, 2) + " seconds. The song was not playing when this was captured, so it has no place in the song yet: "
+        return juce::String (hits) + (hits == 1 ? " repeat" : " repeats") + " over " + juce::String (total, 2) + " seconds. The song was not playing when this was captured, so it has no place in the song yet: "
                "it can be heard with Hear it, and to put it in the song, capture the phrase again with the song playing.";
-    return juce::String (count) + (count == 1 ? " repeat" : " repeats") + " over " + juce::String (total, 2) + " seconds, ending where the sound begins at "
+    return juce::String (hits) + (hits == 1 ? " repeat" : " repeats") + " over " + juce::String (total, 2) + " seconds, ending where the sound begins at "
          + juce::String (sliceSongSeconds, 2) + " s into the song." + note + (current.on ? "" : " The stutter is switched off.");
 }
 
