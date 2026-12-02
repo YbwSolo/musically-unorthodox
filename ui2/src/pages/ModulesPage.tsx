@@ -3,6 +3,7 @@ import { engine, useNote, useParam } from '../bridge/engine'
 import { Control } from '../hw/Control'
 import { Module } from '../hw/Module'
 import { ToolScope } from '../hw/Scope'
+import { ChordGrid, NoteKeys } from '../hw/Notes'
 import { MasteringPanel } from './MasteringPanel'
 import { FxOrder } from './FxOrder'
 import { CLASSIC_ONLY, type Group, type Tool } from './spec'
@@ -37,7 +38,9 @@ function Groups({ groups, size }: { groups: Group[]; size: 'lg' | 'md' | 'sm' })
       {groups.map((g, i) => (
         <div className="module-group" key={i}>
           {g.label && <span className="group-label">{g.label}</span>}
-          {g.bars ? <Bars ids={g.ids} /> : <div className="module-controls">{g.ids.map((id) => <Control key={id} id={id} size={size} />)}</div>}
+          {g.bars ? <Bars ids={g.ids} /> : g.ids.length > 0 && <div className="module-controls">{g.ids.map((id) => <Control key={id} id={id} size={size} />)}</div>}
+          {g.notes && <NoteKeys id={g.notes} label="Custom scale" help="The notes the voice may be pulled to when Scale is set to Custom. Lit keys are in the scale. Switch off a note the singer never means to hit and the correction will stop landing on it." />}
+          {g.chords && <ChordGrid count="hmChordCount" slots={g.chords} />}
         </div>
       ))}
     </>
@@ -51,7 +54,7 @@ function Display({ tool }: { tool: Tool }) {
   return <ToolScope scope={tool.scope ?? { kind: 'spectrum' }} on={on} name={tool.title} />
 }
 
-const count = (t: Tool) => t.groups.reduce((n, g) => n + (g.bars ? 6 : g.ids.length), 0)
+const count = (t: Tool) => t.groups.reduce((n, g) => n + (g.bars || g.chords ? 8 : g.notes ? 4 : g.ids.length), 0)
 
 function Lamp({ id }: { id?: string }) {
   const { value } = useParam(id ?? '')

@@ -3,7 +3,8 @@ import type { Scope } from '../hw/scopeSpec'
 // What is on the pages that list a tool's controls: which tools, which parameters, in what groups. Every id
 // here is one of the plugin's real parameters; a control is drawn from the parameter's own description, so a
 // name, range or choice can never differ from the engine's.
-export interface Group { label?: string; ids: string[]; bars?: boolean }
+/** notes: one parameter holding twelve notes as bits (a scale). chords: sixteen such parameters (Harmony's loop of chords). */
+export interface Group { label?: string; ids: string[]; bars?: boolean; notes?: string; chords?: string[] }
 export interface Tool { id: string; title: string; about: string; power?: string; groups: Group[]; scope?: Scope;
   /** a tool whose stage is a page of its own instead of a list of controls */
   panel?: 'mastering'; action?: { name: 'key.find' | 'reverb.fit' | 'tone.fit' | 'comp.auto' | 'eq.reset'; label: string } }
@@ -23,7 +24,7 @@ export const TONE: Tool[] = [
 
 export const TUNE: Tool[] = [
   { id: 'tune', title: 'Pitch correction', about: 'Pulls the voice onto the notes of a key, from natural to hard tune.', power: 'tuneOn', action: { name: 'key.find', label: 'Find key' },
-    groups: [{ label: 'Key', ids: ['tuneKey', 'tuneScale', 'tuneMode'] }, { label: 'Correction', ids: ['tuneSpeed', 'tuneAmount', 'tuneFlex', 'tuneHold'] },
+    groups: [{ label: 'Key', ids: ['tuneKey', 'tuneScale', 'tuneMode'] }, { label: 'Custom scale (used when Scale is Custom)', ids: [], notes: 'tuneNotes' }, { label: 'Correction', ids: ['tuneSpeed', 'tuneAmount', 'tuneFlex', 'tuneHold'] },
              { label: 'Feel', ids: ['tuneVibrato', 'tuneHumanise', 'tuneSlides', 'tuneFormant'] }] },
 ]
 
@@ -36,6 +37,7 @@ export const FX: Tool[] = [
              { label: 'More', ids: ['rvSize', 'rvDiffusion', 'rvModDepth', 'rvModRate', 'rvLowDecay', 'rvEarly', 'rvShimmer', 'rvFreeze'] }] },
   { id: 'harmony', title: 'Harmony', about: 'Up to four extra voices.', power: 'hmOn',
     groups: [{ ids: ['hmMode', 'hmVoicing', 'hmMix', 'hmWidth', 'hmHumanise', 'hmLeading', 'hmChoir'] },
+             { label: 'Chords (used when Mode is Chords)', ids: ['hmChordCount', 'hmChordLength'], chords: range(16, (i) => `hmChord${i}`) },
              ...range(4, (v) => String(v + 1)).map((v) => ({ label: `Voice ${v}`, ids: [`hmV${v}On`, `hmV${v}Steps`, `hmV${v}Level`, `hmV${v}Pan`, `hmV${v}Delay`, `hmV${v}Size`, `hmV${v}Detune`] }))] },
   { id: 'shift', title: 'Shift', about: 'The voice moved up or down, spread wide, or held on one note.', power: 'psOn', groups: [{ ids: ['psMode', 'psSemis', 'psFine', 'psCharacter', 'psMix', 'psDrive', 'psWidth'] }] },
   { id: 'phone', title: 'Phone', about: 'A telephone, a megaphone, a radio or a walkie-talkie, with its noise.', power: 'phOn', groups: [{ ids: ['phMode', 'phAmount', 'phTone', 'phDrive', 'phNoise'] }] },
@@ -60,7 +62,6 @@ export const MASTER: Tool[] = [
 /** what each page still keeps only in the classic interface, said on the page itself */
 export const CLASSIC_ONLY: Record<string, string> = {
   tone: '',
-  tune: 'Still in the classic interface: the note graph (moving single notes by hand) and the custom scale.',
-  fx: 'Still in the classic interface: Harmony’s chord grid.',
+  tune: 'Still in the classic interface: the note graph (moving single notes by hand).',
   master: 'Still in the classic interface: the mix balance targets (the balance itself is on Overview).',
 }

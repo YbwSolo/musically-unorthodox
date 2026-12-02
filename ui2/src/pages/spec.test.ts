@@ -9,10 +9,10 @@ import { FX, MASTER, TONE, TUNE, type Tool } from './spec'
 
 // The ids the plugin declares, read from its own source: the plain ones, and the families made by a function.
 const plain = new Set([...source.matchAll(/inline const juce::String \w+\s*\{ "(\w+)" \}/g)].map((m) => m[1]))
-const families = [/^eqB[0-7](On|Type|Freq|Gain|Q|Dyn|Thr|Range|Slope|Mode)$/, /^mdP([0-9]|1[0-5])$/, /^chS([0-9]|1[0-5])$/, /^hmV[1-4](On|Steps|Level|Pan|Delay|Size|Detune)$/,
+const families = [/^eqB[0-7](On|Type|Freq|Gain|Q|Dyn|Thr|Range|Slope|Mode)$/, /^mdP([0-9]|1[0-5])$/, /^chS([0-9]|1[0-5])$/, /^hmChord([0-9]|1[0-5])$/, /^hmV[1-4](On|Steps|Level|Pan|Delay|Size|Detune)$/,
                   /^vs(Freq|Cut|Q)[1-3]$/, /^mb(On|Thr|Ratio|Att|Rel|Gain)[1-3]$/]
 const real = (id: string) => plain.has(id) || families.some((f) => f.test(id))
-const idsOf = (tools: Tool[]) => tools.flatMap((t) => [...(t.power ? [t.power] : []), ...t.groups.flatMap((g) => g.ids)])
+const idsOf = (tools: Tool[]) => tools.flatMap((t) => [...(t.power ? [t.power] : []), ...t.groups.flatMap((g) => [...g.ids, ...(g.notes ? [g.notes] : []), ...(g.chords ?? [])])])
 
 describe('the pages', () => {
   it('found the plugin\'s parameter list', () => { expect(plain.size).toBeGreaterThan(150); expect(plain.has('compThreshold')).toBe(true) })
