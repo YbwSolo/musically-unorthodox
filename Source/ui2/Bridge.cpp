@@ -1,3 +1,4 @@
+#include "../learn/Course.h"
 #include "../ui/HelpText.h"
 #include "Bridge.h"
 #include "../PluginProcessor.h"
@@ -283,6 +284,27 @@ bool Bridge::handle (const juce::var& message)
         o->setProperty ("name", name); o->setProperty ("text", text);
         if (message.hasProperty ("ref")) o->setProperty ("ref", message["ref"]);
         if (emit) emit (ev::note, juce::var (o));
+        return true;
+    }
+
+    if (op == "course")
+    {
+        // Every course, lesson and step of the classic Learn tab, as words. The pictures that go with the steps are
+        // drawn by the classic interface and are not sent; the lessons read complete without them.
+        juce::Array<juce::var> all;
+        for (auto& track : course::tracks())
+        {
+            juce::Array<juce::var> lessons;
+            for (auto& lesson : track.lessons)
+            {
+                juce::Array<juce::var> steps;
+                for (auto& step : lesson.steps) steps.add (object ({ { "title", juce::String::fromUTF8 (step.title) }, { "text", juce::String::fromUTF8 (step.text) } }));
+                lessons.add (object ({ { "id", lesson.id }, { "chapter", juce::String::fromUTF8 (lesson.chapter) }, { "title", juce::String::fromUTF8 (lesson.title) }, { "level", lesson.level },
+                                       { "tab", lesson.tab }, { "try", lesson.tryLabel != nullptr ? juce::String::fromUTF8 (lesson.tryLabel) : juce::String() }, { "steps", steps } }));
+            }
+            all.add (object ({ { "name", juce::String::fromUTF8 (track.name) }, { "about", juce::String::fromUTF8 (track.about) }, { "lessons", lessons } }));
+        }
+        if (emit) emit (ev::course, object ({ { "tracks", all } }));
         return true;
     }
 

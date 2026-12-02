@@ -61,6 +61,9 @@ export interface EqBand { on: boolean; type: number; f: number; g: number; q: nu
 /** reach: the curve with every dynamic band at the end of its travel (only sent when there is one) */
 export interface EqState { on: boolean; fs: number; bands: EqBand[]; curve: number[]; reach?: number[] }
 /** dyn: how far each dynamic EQ band is moving right now, in dB */
+/** the courses of the classic Learn tab, as words. tab: which page of the plugin the lesson is about (0 mix, 1 EQ, 2 dynamics, 3 tone, 4 tune, 5 FX, 6 master, -1 none) */
+export interface CourseLesson { id: string; chapter: string; title: string; level: number; tab: number; try: string; steps: { title: string; text: string }[] }
+export interface CourseTrack { name: string; about: string; lessons: CourseLesson[] }
 /** the mastering assistant. stage: 0 idle, 1 listening, 2 settling, 3 checking its own work, 4 done */
 export interface Mastering {
   master: boolean; stage: number; reference: boolean; referenceName: string; seconds: number; need: number; check: number; canUndo: boolean; measured: boolean; compare: number
@@ -166,6 +169,7 @@ export type Call =
   | { op: 'view'; page: PageId }
   | { op: 'action'; name: 'comp.auto' | 'key.find' | 'reverb.fit' | 'tone.fit' | 'eq.reset'; ref?: number }
   | { op: 'ab' }
+  | { op: 'course' }
   | { op: 'mastering'; action: 'status' | 'start' | 'finish' | 'cancel' | 'restyle' | 'undo' | 'beMaster' | 'refStart' | 'refFinish' | 'refFile' | 'refClear' | 'compare'; mode?: number }
   | { op: 'session'; action: 'list' | 'balance' | 'back' | 'trim'; slot?: number; db?: number }
   | { op: 'presets'; action: 'list' | 'apply' | 'save' | 'delete' | 'rename' | 'import' | 'export' | 'folder'; ref?: number; kind?: 'chain' | 'sound' | 'tool' | 'mine'; index?: number; scope?: string; name?: string; to?: string; replace?: boolean }
@@ -188,6 +192,7 @@ export interface EngineEvents {
   'mu:presets': PresetsAnswer
   'mu:session': Session
   'mu:mastering': Mastering
+  'mu:course': { tracks: CourseTrack[] }
   'mu:note': { name: string; text: string; ref?: number }
   'mu:assistant': Talk
   'mu:practice': Practice

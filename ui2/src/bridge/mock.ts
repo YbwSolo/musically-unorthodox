@@ -280,6 +280,10 @@ export function createMockBackend(mode: string): Backend {
         send('mu:note', { name: c.name, text: c.name === 'comp.auto' ? 'Set for lead vocal: Vocal, 3.0:1, threshold -24.0 dB.' : 'Done.' })
         break
       }
+      case 'course': send('mu:course', { tracks: [{ name: 'Mixing', about: 'How EQ, compression and loudness work, with this plugin.', lessons: [
+        { id: 'mix.eq1', chapter: 'EQ', title: 'What an EQ does', level: 0, tab: 1, try: 'Open the EQ', steps: [{ title: 'Louder and quieter, by pitch', text: 'In the plugin the real lesson text appears here. This is the browser preview, where the engine is simulated.' }, { title: 'Cut before you boost', text: 'Second step of the preview lesson.' }] },
+        { id: 'mix.comp1', chapter: 'Compression', title: 'What a compressor does', level: 0, tab: 2, try: 'Open Dynamics', steps: [{ title: 'Turning the loud parts down', text: 'Preview text.' }] }] },
+        { name: 'Music theory', about: 'Notes, keys, chords and rhythm.', lessons: [{ id: 'th.1', chapter: 'Notes', title: 'The twelve notes', level: 0, tab: -1, try: '', steps: [{ title: 'An octave', text: 'Preview text.' }] }] }] }); break
       case 'ab': mockAb = 1 - mockAb; state.ab = mockAb; sync(); break
       case 'mastering': {
         if (c.action === 'beMaster') mockMaster.master = true

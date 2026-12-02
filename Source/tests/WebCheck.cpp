@@ -449,6 +449,24 @@ static int bridgeChecks()
                    metas["compThreshold"]["help"].toString().substring (0, 80));
         }
 
+        // ---- build 19: the course library
+        {
+            events.clear();
+            bridge.handle (call ({ { "op", "course" } }));
+            const auto tracks = last (mu2::ev::course)["tracks"];
+            int lessons = 0, steps = 0, empty = 0;
+            for (int t = 0; t < tracks.size(); ++t)
+                for (int l = 0; l < tracks[t]["lessons"].size(); ++l)
+                {
+                    ++lessons;
+                    const auto st = tracks[t]["lessons"][l]["steps"];
+                    for (int k = 0; k < st.size(); ++k) { ++steps; if (st[k]["text"].toString().length() < 20 || st[k]["title"].toString().isEmpty()) ++empty; }
+                    if (st.size() == 0 || tracks[t]["lessons"][l]["id"].toString().isEmpty()) ++empty;
+                }
+            check (tracks.size() >= 5 && lessons >= 50 && steps > lessons && empty == 0, "Course library: every course, lesson and step of the classic Learn tab reaches the page with its words",
+                   juce::String (tracks.size()) + " courses, " + juce::String (lessons) + " lessons, " + juce::String (steps) + " steps");
+        }
+
         // ---- several windows: one leads
         {
             std::vector<std::pair<juce::Identifier, juce::var>> other;

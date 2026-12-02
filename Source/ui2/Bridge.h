@@ -32,6 +32,7 @@ namespace ev
     inline const juce::Identifier error  { "mu:error" };    // a call that was refused, and why
     inline const juce::Identifier command { "mu:command" }; // the answer to a "command" call: a plan, a result, what can be undone
     inline const juce::Identifier dyn    { "mu:dyn" };      // the Dynamics page's scope: new level and reduction points, each stage's reduction
+    inline const juce::Identifier course { "mu:course" };       // the courses of the classic Learn tab, as text: sent once when asked for
     inline const juce::Identifier mastering { "mu:mastering" }; // the mastering assistant: its stage, how much it has heard, its report
     inline const juce::Identifier session { "mu:session" }; // every track with the plugin on it: name, what it is, its level and trim
     inline const juce::Identifier presets { "mu:presets" }; // the answer to a "presets" call

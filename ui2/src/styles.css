@@ -490,3 +490,23 @@ button { font: inherit; color: inherit; }
 .chord-col .cell-black { background: #101012; }
 .chord-col button[aria-pressed="true"] { background: var(--yellow); box-shadow: 0 0 0.35rem rgba(251,242,13,0.6); }
 .chord-col span { font-size: 0.72rem; color: #8a8a82; text-align: center; padding-top: 0.1rem; }
+
+/* ------------------------------------------------------------------ build 19: the course library */
+.lesson[hidden] { display: none; }
+.page-learn .rail { overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; }
+.reader { display: grid; grid-template-columns: 17rem minmax(0, 1fr); gap: 0.8rem; min-height: 0; min-width: 0; }
+.reader-list { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; padding: 0.7rem; border-radius: 0.6rem; background: linear-gradient(180deg, rgba(34,34,37,0.55), rgba(8,8,9,0.55)); box-shadow: inset 0 0.1rem 0 rgba(255,255,255,0.06); }
+.reader-about { margin: 0 0 0.5rem; font-size: 0.95rem; line-height: 1.35; color: #b3b3aa; }
+.reader-key { display: block; width: 100%; text-align: left; border: 0; border-radius: 0.3rem; background: none; color: #d9d9cf; font: inherit; font-size: 0.98rem; padding: 0.3rem 0.5rem; cursor: pointer; }
+.reader-key:hover { background: rgba(255,255,255,0.06); }
+.reader-key[aria-pressed="true"] { background: linear-gradient(180deg, #fffb6b, var(--yellow) 50%, #cfc700); color: #0a0a0a; font-weight: 600; }
+.reader-key[data-done]::after { content: ' ✓'; color: var(--yellow); }
+.reader-key[aria-pressed="true"][data-done]::after { color: #0a0a0a; }
+.reader-page { min-height: 0; min-width: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 0.7rem; padding: 1rem 1.2rem; border-radius: 0.6rem; background: var(--lcd-bg); box-shadow: inset 0 0.25rem 0.9rem #000, 0 0.1rem 0 rgba(255,255,255,0.08); }
+.reader-page h2 { margin: 0.15rem 0 0; font-family: 'Anton', sans-serif; font-weight: 400; letter-spacing: 0.05em; font-size: 1.9rem; color: var(--yellow); text-transform: uppercase; }
+.reader-step { min-height: 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3a3a3a transparent; max-width: 46rem; }
+.reader-step h3 { margin: 0 0 0.5rem; font-size: 1.3rem; font-weight: 700; color: #fff; }
+.reader-step p { margin: 0 0 0.7rem; font-size: 1.12rem; line-height: 1.5; color: #e8e8e0; }
+.reader-keys { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+.teacher[hidden] { display: none; }
+.page-learn > .reader { grid-column: 2 / -1; }

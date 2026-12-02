@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { engine, usePractice } from '../bridge/engine'
+import { CourseReader } from './CourseReader'
+import { engine, useCourses, usePractice } from '../bridge/engine'
 import type { BoothSettings } from '../bridge/protocol'
 import { FreeKnob } from '../hw/Knob'
 import { useTicker } from '../hw/ticker'
@@ -15,6 +16,10 @@ const ms = (v: number) => (v < 10 ? `${v.toFixed(1)} ms` : `${Math.round(v)} ms`
 // through it one step at a time. It all happens in the practice booth: nothing here can change the mix.
 export function LearnPage() {
   const [lessonAt, setLessonAt] = useState(0)
+  // the course library: which of the classic courses is open, or none while a practice lesson is
+  const [library, setLibrary] = useState<number | null>(null)
+  const courses = useCourses()
+  useEffect(() => { engine.wantCourses() }, [])
   const [stepAt, setStepAt] = useState(0)
   const [s, setS] = useState<BoothSettings>(BASE)
   const [source, setSource] = useState('')
@@ -73,13 +78,16 @@ export function LearnPage() {
         {outline.map((l, i) => (
           <Fragment key={l.title}>
             {l.first && <span className="rail-course">{l.course}</span>}
-            <button className="rail-key" aria-pressed={i === lessonAt} onClick={() => setLessonAt(i)}><span>{l.title}</span></button>
+            <button className="rail-key" aria-pressed={library === null && i === lessonAt} onClick={() => { setLibrary(null); setLessonAt(i) }}><span>{l.title}</span></button>
           </Fragment>
         ))}
-        <p className="rail-note">Two courses, seven lessons, rebuilt for this interface. The vocal lessons each have a "too far on purpose" step: you hear the mistake before you learn the setting. The classic Learn tab's courses are still on the Setup page under Classic interface.</p>
+        {courses && courses.length > 0 && <span className="rail-course">Course library</span>}
+        {courses?.map((c, i) => <button key={c.name} className="rail-key" aria-pressed={library === i} onClick={() => { setLibrary(i); engine.booth({ action: 'play', on: false }) }}><span>{c.name}</span></button>)}
+        <p className="rail-note">The first two courses are practice lessons: you turn the controls on a sound that is not your mix. The course library is every lesson of the classic Learn tab, to read.</p>
       </nav>
 
-      <div className="lesson">
+      {library !== null && courses?.[library] && <CourseReader track={courses[library]} />}
+      <div className="lesson" hidden={library !== null}>
         <div className="display lesson-display">
           {lesson.tool === 1 && <CompDemo s={s} picture={picture} onChange={change} />}
           {lesson.tool === 2 && <EqDemo s={s} picture={picture} onChange={change} />}
@@ -130,7 +138,7 @@ export function LearnPage() {
         </div>
       </div>
 
-      <aside className="teacher">
+      <aside className="teacher" hidden={library !== null}>
         <span className="legend">MU-01 · step {stepAt + 1} of {lesson.steps.length}</span>
         <h2>{step.title}</h2>
         <p className="teacher-say">{step.say}</p>

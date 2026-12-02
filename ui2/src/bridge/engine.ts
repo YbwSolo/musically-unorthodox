@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { connect, type Backend } from './backend'
-import { PROTOCOL, SILENT_FRAME, type BoothSettings, type Call, type CommandAnswer, type CommandRequest, type Dyn, type EqState, type Frame, type Hello, type Options, type Mastering, type PageId, type ParamMeta, type Session, type ParamValue, type Practice, type PresetList, type PresetsAnswer, type SlowState, type Spec, type Talk } from './protocol'
+import { PROTOCOL, SILENT_FRAME, type BoothSettings, type Call, type CommandAnswer, type CommandRequest, type Dyn, type EqState, type Frame, type Hello, type Options, type CourseTrack, type Mastering, type PageId, type ParamMeta, type Session, type ParamValue, type Practice, type PresetList, type PresetsAnswer, type SlowState, type Spec, type Talk } from './protocol'
 
 // What the page knows about the engine, kept in one place.
 //
@@ -80,6 +80,7 @@ class Engine {
     })
     b.on('mu:session', (s) => { this.session = s; this.notify('session') })
     b.on('mu:mastering', (m) => { this.mastering = m; this.notify('mastering') })
+    b.on('mu:course', (c) => { this.courses = c.tracks; this.notify('courses') })
     b.on('mu:presets', (a) => {
       this.presets = a.list; this.notify('presets')
       // an answer that comes later, after the system's file window has been used
@@ -206,6 +207,10 @@ class Engine {
 
   switchAB() { this.send({ op: 'ab' }) }
 
+  // ---- the course library: asked for once, when the Learn page first needs it
+  courses: CourseTrack[] | null = null
+  wantCourses() { if (!this.courses) this.send({ op: 'course' }) }
+
   // ---- the mastering assistant
   mastering: Mastering | null = null
   masteringCall(action: Extract<Call, { op: 'mastering' }>['action'], mode?: number) { this.send({ op: 'mastering', action, ...(mode !== undefined ? { mode } : {}) }) }
@@ -270,6 +275,7 @@ export const usePresets = () => useKey('presets', () => engine.presets)
 export const usePresetNote = () => useKey('presetNote', () => engine.presetNote)
 export const useSession = () => useKey('session', () => engine.session)
 export const useMastering = () => useKey('mastering', () => engine.mastering)
+export const useCourses = () => useKey('courses', () => engine.courses)
 export const useTalk = () => useKey('talk', () => engine.talk)
 export const useNote = () => useKey('note', () => engine.note)
 export const usePractice = () => useKey('practice', () => engine.practice)
