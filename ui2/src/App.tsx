@@ -129,7 +129,7 @@ export function App() {
         <button className="engraved" onClick={() => setShowDiag((v) => !v)} aria-expanded={showDiag}>
           {hello ? `MU ${hello.version}${hello.build ? ' build ' + hello.build : ''}` : 'MU'} · diagnostics
         </button>
-        <span className="engraved-note">{engine.backend.kind === 'mock' ? 'Browser preview: the engine is simulated' : 'Test build. The classic interface is on the Setup page.'}</span>
+        <span className="engraved-note">{engine.backend.kind === 'mock' ? 'Browser preview: the engine is simulated' : hello?.preview ? 'Test build. The classic interface is on the Setup page.' : 'The classic interface is on the Setup page.'}</span>
         <UpdatePlate update={state?.update} />
         <Segment label="Robot" value={botOn ? 1 : 0} choices={[[1, 'On'], [0, 'Off']]} onPick={(v) => engine.setOption('bot', v)} inline />
       </footer>

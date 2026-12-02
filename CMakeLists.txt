@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22)
 
 # Version is <base>.<build number>. CI passes its run number as the build, so every release has a higher
 # plugin version than the last one: hosts re-scan it and the in-plugin updater can tell which is newer.
-set(MU_VERSION_BASE "0.5")
+set(MU_VERSION_BASE "2.0")
 # MU 2.0 preview: a build that installs beside the released plugin under its own name and codes, so both can be
 # open in one session and a preview can never replace what students use.
 option(MU_PREVIEW "Build the MU 2.0 preview (own name, plugin codes and version line)" OFF)

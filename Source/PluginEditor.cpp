@@ -56,14 +56,11 @@ MUEditor::MUEditor (MUProcessor& p)
     lastTick = juce::Time::getMillisecondCounterHiRes();
     startTimerHz (60);
 
-    // A preview build opens in the 2.0 interface unless this computer was switched back; a release build never
-    // does unless it was asked to. MU_UI2=classic or web overrides both (for the tests).
+    // The plugin opens in the 2.0 interface unless this computer was switched back to the classic one on the
+    // Setup page, or cannot show a web view at all (then it opens in the classic interface by itself).
+    // MU_UI2=classic or web overrides the choice (for the tests).
     {
-       #if MU_PREVIEW
         const char* fallback = "web";
-       #else
-        const char* fallback = "classic";
-       #endif
         auto wanted = proc.getSettings().get ("ui2.interface", fallback);
         const auto forced = juce::SystemStats::getEnvironmentVariable ("MU_UI2", {});
         if (forced.isNotEmpty()) wanted = forced;
