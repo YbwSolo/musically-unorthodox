@@ -39,6 +39,7 @@ public:
         bool available = false, busy = false, builtIn = false;
         juce::String model, answer, error;
         int answerId = 0;         // goes up each time a new answer or error arrives
+        int answerFor = 0;        // the conversation number the last answer belongs to
         Setup setup = Setup::NotInstalled;
         float progress = 0.0f;
         juce::String setupMessage;
@@ -58,7 +59,10 @@ public:
     void refresh();                                                        // look for the built-in tutor, then Ollama
     // conversation: any number that identifies who is asking. Follow-up questions from the same asker within
     // ten minutes are sent together with the last two questions and answers, so "why?" makes sense.
-    void ask (const juce::String& systemPrompt, const juce::String& question, int conversation = 0);
+    // schema: a JSON schema, as text. When given, the model is held to it as it writes (the helper and Ollama both
+    // do this while generating, so the answer cannot be anything but JSON of that shape) and the answer is handed
+    // back exactly as written, without the tidying a spoken answer gets. Returns false if the tutor is busy.
+    bool ask (const juce::String& systemPrompt, const juce::String& question, int conversation = 0, const juce::String& schema = {});
     void forgetConversation();
     void installBuiltIn();                                                 // download the helper and the model
     void installModel (const juce::String& id);                            // the same, for one particular model ("light" or "smart")
@@ -70,9 +74,9 @@ public:
     // Pure helpers, covered by the tests.
     static juce::String chooseModel (const juce::StringArray& installed, const juce::String& preferred);
     using Earlier = std::vector<std::pair<juce::String, juce::String>>;       // question, answer
-    static juce::String buildRequest (const juce::String& model, const juce::String& systemPrompt, const juce::String& question, const Earlier& earlier = {});
-    static juce::String buildChatRequest (const juce::String& systemPrompt, const juce::String& question, const Earlier& earlier = {});
-    static juce::String parseAnswer (const juce::String& json);
+    static juce::String buildRequest (const juce::String& model, const juce::String& systemPrompt, const juce::String& question, const Earlier& earlier = {}, const juce::String& schema = {});
+    static juce::String buildChatRequest (const juce::String& systemPrompt, const juce::String& question, const Earlier& earlier = {}, const juce::String& schema = {});
+    static juce::String parseAnswer (const juce::String& json, bool exactlyAsWritten = false);
     static bool parseTutorFeed (const juce::String& json, TutorPack& out, bool anyModelHost = false);
     // Which model suits a computer: the preferred one if it is on offer, otherwise the smartest one it can run.
     static int pickModel (const std::vector<TutorModel>& models, const juce::String& preferredId, bool appleSilicon, int memoryGb);
@@ -103,7 +107,7 @@ private:
 
     mutable juce::CriticalSection lock;
     Status status;
-    juce::String address { "http://127.0.0.1:11434" }, pendingSystem, pendingQuestion;
+    juce::String address { "http://127.0.0.1:11434" }, pendingSystem, pendingQuestion, pendingSchema;
     juce::String feedBase, extraArgs;
     juce::File testFolder;
     bool testing = false;

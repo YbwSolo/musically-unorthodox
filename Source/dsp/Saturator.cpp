@@ -35,14 +35,37 @@ float Saturator::shape (float x, int type, float drive) noexcept
     return y * (0.25f / juce::jmax (1.0e-4f, refOut));
 }
 
+float Saturator::curve (float in, int type) noexcept
+{
+    switch (type)
+    {
+        case 1:  { const float pos = in >= 0.0f ? in : in * 0.85f; return std::tanh (pos / (1.0f + std::abs (pos)) * 1.6f); }
+        case 2:  { const float c = juce::jlimit (-1.5f, 1.5f, in); return std::tanh ((c - (c * c * c) / 6.75f) * 0.9f); }
+        // tanh(x) from tanh(x/2), so the tape curve needs one tanh instead of three
+        default: { const float h = std::tanh (in * 0.5f); return 2.0f * h / (1.0f + h * h) + 0.03f * h * h; }
+    }
+}
+
+float Saturator::levelMatch (int type, float drive) noexcept
+{
+    const float ref = 0.25f * juce::jmax (1.0f, drive);
+    const float refOut = type == 0 ? std::tanh (ref) : type == 1 ? std::tanh (ref / (1.0f + ref) * 1.6f) : std::tanh ((ref - ref * ref * ref / 6.75f) * 0.9f);
+    return 0.25f / juce::jmax (1.0e-4f, refOut);
+}
+
 void Saturator::prepare (double sampleRate, int maxBlockSize, int numChannels)
 {
     fs = sampleRate;
     channels = juce::jlimit (1, 2, numChannels);
     os = std::make_unique<juce::dsp::Oversampling<float>> ((size_t) 2, 1, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true);
     os->initProcessing ((size_t) maxBlockSize);
-    latency = juce::jmax (1, (int) std::round (os->getLatencyInSamples()));
-    for (auto& d : dryDelay) d.assign ((size_t) latency, 0.0f);
+    osHq = std::make_unique<juce::dsp::Oversampling<float>> ((size_t) 2, 3, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true);
+    osHq->initProcessing ((size_t) maxBlockSize);
+    latencyLegacy = juce::jmax (1, (int) std::round (os->getLatencyInSamples()));
+    latencyHq = juce::jmax (1, (int) std::round (osHq->getLatencyInSamples()));
+    liveQuality = settings.quality >= 2 ? 2 : 1;
+    latency = latencyFor (liveQuality);
+    for (auto& d : dryDelay) d.assign ((size_t) juce::jmax (latencyLegacy, latencyHq), 0.0f);
     dry.setSize (2, maxBlockSize, false, false, true);
     driveSmooth.reset (fs, 0.05);
     mixSmooth.reset (fs, 0.05);
@@ -52,6 +75,7 @@ void Saturator::prepare (double sampleRate, int maxBlockSize, int numChannels)
 void Saturator::reset()
 {
     if (os) os->reset();
+    if (osHq) osHq->reset();
     for (auto& d : dryDelay) std::fill (d.begin(), d.end(), 0.0f);
     dryPos = 0;
     dcState.fill (0.0f); dcPrev.fill (0.0f);
@@ -62,7 +86,14 @@ void Saturator::process (juce::AudioBuffer<float>& buffer) noexcept
 {
     const int n = buffer.getNumSamples();
     const int ch = juce::jmin (channels, buffer.getNumChannels());
-    if (n == 0 || ch == 0 || os == nullptr) return;
+    if (n == 0 || ch == 0 || os == nullptr || osHq == nullptr) return;
+    if ((settings.quality >= 2 ? 2 : 1) != liveQuality)
+    {
+        // the engine version changed (a song was loaded): start clean at the new delay
+        liveQuality = settings.quality >= 2 ? 2 : 1;
+        latency = latencyFor (liveQuality);
+        reset();
+    }
 
     mixSmooth.setTargetValue (settings.enabled ? juce::jlimit (0.0f, 1.0f, settings.mix) : 0.0f);
     driveSmooth.setTargetValue (juce::Decibels::decibelsToGain (settings.driveDb));
@@ -92,17 +123,41 @@ void Saturator::process (juce::AudioBuffer<float>& buffer) noexcept
         wetWasActive = false;
         return;
     }
-    if (! wetWasActive) { os->reset(); wetWasActive = true; }
+    if (! wetWasActive) { os->reset(); osHq->reset(); wetWasActive = true; lastDrive = driveSmooth.getTargetValue(); }
 
     juce::dsp::AudioBlock<float> block (buffer.getArrayOfWritePointers(), (size_t) ch, 0, (size_t) n);
-    auto up = os->processSamplesUp (block);
-    const float drive = driveSmooth.getTargetValue();
-    for (size_t c = 0; c < up.getNumChannels(); ++c)
+    if (liveQuality >= 2)
     {
-        auto* d = up.getChannelPointer (c);
-        for (size_t i = 0; i < up.getNumSamples(); ++i) d[i] = shape (d[i], settings.type, drive);
+        auto up = osHq->processSamplesUp (block);
+        // drive and its level match glide across the block; the curve itself is the same as it always was
+        const float d0 = juce::jmax (1.0f, lastDrive), d1 = juce::jmax (1.0f, driveSmooth.getTargetValue());
+        const float g0 = levelMatch (settings.type, d0), g1 = levelMatch (settings.type, d1);
+        const size_t len = up.getNumSamples();
+        const float step = len > 1 ? 1.0f / (float) (len - 1) : 0.0f;
+        const int type = settings.type;
+        for (size_t c = 0; c < up.getNumChannels(); ++c)
+        {
+            auto* d = up.getChannelPointer (c);
+            for (size_t i = 0; i < len; ++i)
+            {
+                const float t = (float) i * step;
+                d[i] = curve (d[i] * (d0 + (d1 - d0) * t), type) * (g0 + (g1 - g0) * t);
+            }
+        }
+        osHq->processSamplesDown (block);
+        lastDrive = d1;
     }
-    os->processSamplesDown (block);
+    else
+    {
+        auto up = os->processSamplesUp (block);
+        const float drive = driveSmooth.getTargetValue();
+        for (size_t c = 0; c < up.getNumChannels(); ++c)
+        {
+            auto* d = up.getChannelPointer (c);
+            for (size_t i = 0; i < up.getNumSamples(); ++i) d[i] = shape (d[i], settings.type, drive);
+        }
+        os->processSamplesDown (block);
+    }
     driveSmooth.skip (n);
 
     // DC blocker (tube mode is asymmetric) + dry/wet

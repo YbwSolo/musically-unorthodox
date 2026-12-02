@@ -56,6 +56,7 @@ void Gate::process (juce::AudioBuffer<float>& buffer) noexcept
         {
             // soft slope: 4:1 expansion below the close threshold, capped by range
             target = juce::jmax (-range, (levelDb - closeThr) * 3.0f);
+            if (settings.design >= 2) target = juce::jmin (0.0f, target);
         }
         gainDb = target > gainDb ? gAtt * gainDb + (1.0f - gAtt) * target : gRel * gainDb + (1.0f - gRel) * target;
         minGain = juce::jmin (minGain, gainDb);

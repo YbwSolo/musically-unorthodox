@@ -1,0 +1,590 @@
+{
+ "lab": {
+  "pass_through_error_db": -240.0
+ },
+ "compressor": {
+  "Clean": {
+   "static_curve_db": [
+    0.0,
+    0.0,
+    -0.0,
+    0.0,
+    -0.0,
+    -0.07,
+    -1.6,
+    -4.54,
+    -7.54,
+    -10.54,
+    -13.54
+   ],
+   "static_max_error_db": 0.04,
+   "measured_ratio_top": 4.0,
+   "attack_ms_to_63pc": 10.3,
+   "settled_reduction_db": -9.04,
+   "overshoot_db": 8.9,
+   "release_ms_to_63pc": 309.6,
+   "thd_100hz_default_timing_percent": 0.014,
+   "thd_100hz_fast_timing_percent": 0.048,
+   "thd_1khz_percent": 0.0001,
+   "gain_ripple_above_60hz_db": -65.8,
+   "cost_percent_of_realtime": 0.1926
+  },
+  "Punch": {
+   "static_curve_db": [
+    0.0,
+    0.0,
+    -0.0,
+    0.0,
+    -0.0,
+    -0.06,
+    -1.56,
+    -4.5,
+    -7.5,
+    -10.5,
+    -13.5
+   ],
+   "static_max_error_db": 0.0,
+   "measured_ratio_top": 4.0,
+   "attack_ms_to_63pc": 6.3,
+   "settled_reduction_db": -9.0,
+   "overshoot_db": 8.76,
+   "release_ms_to_63pc": 92.9,
+   "thd_100hz_default_timing_percent": 0.0,
+   "thd_100hz_fast_timing_percent": 0.0,
+   "thd_1khz_percent": 0.0,
+   "gain_ripple_above_60hz_db": -65.8,
+   "cost_percent_of_realtime": 0.1984
+  },
+  "Smooth": {
+   "static_curve_db": [
+    0.0,
+    0.0,
+    -0.0,
+    0.0,
+    -0.0,
+    -0.19,
+    -1.7,
+    -4.51,
+    -7.51,
+    -10.51,
+    -13.51
+   ],
+   "static_max_error_db": 0.13,
+   "measured_ratio_top": 4.0,
+   "attack_ms_to_63pc": 19.1,
+   "settled_reduction_db": -9.01,
+   "overshoot_db": 9.01,
+   "release_ms_to_63pc": 501.9,
+   "thd_100hz_default_timing_percent": 0.005,
+   "thd_100hz_fast_timing_percent": 0.016,
+   "thd_1khz_percent": 0.0,
+   "gain_ripple_above_60hz_db": -63.9,
+   "cost_percent_of_realtime": 0.2376
+  },
+  "Glue": {
+   "static_curve_db": [
+    0.0,
+    0.0,
+    -0.0,
+    0.0,
+    -0.0,
+    -0.06,
+    -1.57,
+    -4.51,
+    -7.51,
+    -10.51,
+    -13.51
+   ],
+   "static_max_error_db": 0.01,
+   "measured_ratio_top": 4.0,
+   "attack_ms_to_63pc": 26.3,
+   "settled_reduction_db": -9.01,
+   "overshoot_db": 9.01,
+   "release_ms_to_63pc": 523.5,
+   "thd_100hz_default_timing_percent": 0.003,
+   "thd_100hz_fast_timing_percent": 0.008,
+   "thd_1khz_percent": 0.0,
+   "gain_ripple_above_60hz_db": -63.9,
+   "cost_percent_of_realtime": 0.2161
+  },
+  "Vocal": {
+   "static_curve_db": [
+    0.0,
+    0.0,
+    -0.0,
+    0.0,
+    -0.0,
+    -0.19,
+    -1.7,
+    -4.51,
+    -7.51,
+    -10.51,
+    -13.51
+   ],
+   "static_max_error_db": 0.13,
+   "measured_ratio_top": 4.0,
+   "attack_ms_to_63pc": 13.4,
+   "settled_reduction_db": -9.01,
+   "overshoot_db": 8.62,
+   "release_ms_to_63pc": 322.0,
+   "thd_100hz_default_timing_percent": 0.007,
+   "thd_100hz_fast_timing_percent": 0.021,
+   "thd_1khz_percent": 0.0001,
+   "gain_ripple_above_60hz_db": -65.8,
+   "cost_percent_of_realtime": 0.3922
+  }
+ },
+ "saturator": {
+  "Tape": {
+   "drive6": {
+    "thd_percent": 1.98,
+    "h2_h3_h4_h5_db": [
+     -54.4,
+     -34.1,
+     -94.1,
+     -66.6
+    ],
+    "level_change_db": 0.16
+   },
+   "drive12": {
+    "thd_percent": 6.72,
+    "h2_h3_h4_h5_db": [
+     -48.1,
+     -23.5,
+     -76.1,
+     -45.1
+    ],
+    "level_change_db": 0.55
+   },
+   "drive18": {
+    "thd_percent": 17.31,
+    "h2_h3_h4_h5_db": [
+     -42.3,
+     -15.5,
+     -59.4,
+     -28.3
+    ],
+    "level_change_db": 1.38
+   },
+   "false_tone_44100": -98.9,
+   "false_tone_48000": -110.8,
+   "false_tone_96000": -116.9,
+   "small_signal_response_db": {
+    "5000": -0.0,
+    "10000": -0.01,
+    "15000": -0.03,
+    "18000": -0.04,
+    "20000": -0.05
+   },
+   "latency_samples": 64,
+   "dc_offset_db": -132.2,
+   "cost_percent_of_realtime": 4.3536
+  },
+  "Tube": {
+   "drive6": {
+    "thd_percent": 8.4,
+    "h2_h3_h4_h5_db": [
+     -37.5,
+     -21.9,
+     -42.5,
+     -35.3
+    ],
+    "level_change_db": 0.22
+   },
+   "drive12": {
+    "thd_percent": 14.51,
+    "h2_h3_h4_h5_db": [
+     -50.3,
+     -17.2,
+     -45.6,
+     -28.0
+    ],
+    "level_change_db": 0.81
+   },
+   "drive18": {
+    "thd_percent": 22.19,
+    "h2_h3_h4_h5_db": [
+     -48.3,
+     -13.8,
+     -58.1,
+     -22.2
+    ],
+    "level_change_db": 1.46
+   },
+   "false_tone_44100": -69.4,
+   "false_tone_48000": -71.4,
+   "false_tone_96000": -88.5,
+   "small_signal_response_db": {
+    "5000": -0.03,
+    "10000": -0.05,
+    "15000": -0.08,
+    "18000": -0.1,
+    "20000": -0.12
+   },
+   "latency_samples": 64,
+   "dc_offset_db": -124.7,
+   "cost_percent_of_realtime": 4.2822
+  },
+  "Warm": {
+   "drive6": {
+    "thd_percent": 2.44,
+    "h2_h3_h4_h5_db": [
+     -160.4,
+     -32.2,
+     -162.2,
+     -63.1
+    ],
+    "level_change_db": 0.2
+   },
+   "drive12": {
+    "thd_percent": 8.23,
+    "h2_h3_h4_h5_db": [
+     -161.1,
+     -21.7,
+     -158.6,
+     -42.4
+    ],
+    "level_change_db": 0.68
+   },
+   "drive18": {
+    "thd_percent": 22.99,
+    "h2_h3_h4_h5_db": [
+     -152.3,
+     -13.0,
+     -156.2,
+     -25.0
+    ],
+    "level_change_db": 2.96
+   },
+   "false_tone_44100": -83.6,
+   "false_tone_48000": -87.4,
+   "false_tone_96000": -102.9,
+   "small_signal_response_db": {
+    "5000": -0.0,
+    "10000": -0.01,
+    "15000": -0.03,
+    "18000": -0.04,
+    "20000": -0.05
+   },
+   "latency_samples": 64,
+   "dc_offset_db": -133.1,
+   "cost_percent_of_realtime": 4.587
+  }
+ },
+ "eq": {
+  "bell_10000hz_at_44100": {
+   "measured_db": [
+    4.95,
+    6.0,
+    5.27,
+    3.63,
+    2.67,
+    2.37
+   ],
+   "ideal_db": [
+    4.95,
+    6.0,
+    5.25,
+    3.52,
+    2.38,
+    1.88
+   ],
+   "max_error_db": 0.49
+  },
+  "bell_16000hz_at_44100": {
+   "measured_db": [
+    2.09,
+    3.28,
+    4.58,
+    5.91,
+    5.74,
+    5.33
+   ],
+   "ideal_db": [
+    1.88,
+    3.07,
+    4.43,
+    5.89,
+    5.66,
+    4.95
+   ],
+   "max_error_db": 0.38
+  },
+  "bell_10000hz_at_48000": {
+   "measured_db": [
+    4.95,
+    6.0,
+    5.26,
+    3.59,
+    2.57,
+    2.19
+   ],
+   "ideal_db": [
+    4.95,
+    6.0,
+    5.25,
+    3.52,
+    2.38,
+    1.88
+   ],
+   "max_error_db": 0.3
+  },
+  "bell_16000hz_at_48000": {
+   "measured_db": [
+    2.02,
+    3.2,
+    4.52,
+    5.9,
+    5.71,
+    5.16
+   ],
+   "ideal_db": [
+    1.88,
+    3.07,
+    4.43,
+    5.89,
+    5.66,
+    4.95
+   ],
+   "max_error_db": 0.22
+  },
+  "bell_10000hz_at_96000": {
+   "measured_db": [
+    4.95,
+    6.0,
+    5.25,
+    3.52,
+    2.39,
+    1.9
+   ],
+   "ideal_db": [
+    4.95,
+    6.0,
+    5.25,
+    3.52,
+    2.38,
+    1.88
+   ],
+   "max_error_db": 0.01
+  },
+  "bell_16000hz_at_96000": {
+   "measured_db": [
+    1.89,
+    3.08,
+    4.44,
+    5.89,
+    5.66,
+    4.95
+   ],
+   "ideal_db": [
+    1.88,
+    3.07,
+    4.43,
+    5.89,
+    5.66,
+    4.95
+   ],
+   "max_error_db": 0.01
+  },
+  "cost_percent_of_realtime": 0.0938
+ },
+ "deesser": {
+  "idle_null_db": -2.8,
+  "split_ess_reduction_db": -7.33,
+  "split_voice_change_db": -0.03,
+  "split_ess_let_through_first_4ms_db": 3.62,
+  "wide_ess_reduction_db": -8.0,
+  "wide_voice_change_db": -8.0,
+  "wide_ess_let_through_first_4ms_db": 4.29,
+  "cost_percent_of_realtime": 0.1178
+ },
+ "pitch_correction": {
+  "input_purity_db": -102.7,
+  "natural_40ms": {
+   "pitch_error_cents": 0.0,
+   "purity_db": -64.2,
+   "level_flutter_db": 0.02,
+   "latency_ms": 50.0,
+   "cost_percent_of_realtime": 2.3694
+  },
+  "hard_0ms": {
+   "pitch_error_cents": 0.0,
+   "purity_db": -64.5,
+   "level_flutter_db": 0.02,
+   "latency_ms": 50.0,
+   "cost_percent_of_realtime": 2.3941
+  },
+  "slide_click_count": 0,
+  "vibrato_kept": {
+   "depth_cents_peak": 43.9,
+   "centre_cents": 1.0
+  },
+  "vibrato_removed": {
+   "depth_cents_peak": 27.7,
+   "centre_cents": 1.4
+  },
+  "real_vocal_clicks_in": 12,
+  "real_vocal_clicks_natural_40ms": 13,
+  "real_vocal_cost_natural_40ms": 2.1937,
+  "real_vocal_clicks_hard_0ms": 12,
+  "real_vocal_cost_hard_0ms": 2.4476
+ },
+ "reverb": {
+  "Room": {
+   "rt60_s": 1.06,
+   "rt60_250hz_s": 1.19,
+   "rt60_1000hz_s": 1.16,
+   "rt60_4000hz_s": 0.94,
+   "ms_until_dense": 50,
+   "density_at_300ms": 0.96,
+   "ringing_excess_db": 4.0,
+   "left_right_likeness": -0.05,
+   "cost_percent_of_realtime": 1.6334
+  },
+  "Plate": {
+   "rt60_s": 0.9,
+   "rt60_250hz_s": 1.19,
+   "rt60_1000hz_s": 1.14,
+   "rt60_4000hz_s": 0.86,
+   "ms_until_dense": 30,
+   "density_at_300ms": 0.99,
+   "ringing_excess_db": 2.7,
+   "left_right_likeness": 0.0,
+   "cost_percent_of_realtime": 0.6669
+  },
+  "Hall": {
+   "rt60_s": 1.06,
+   "rt60_250hz_s": 1.19,
+   "rt60_1000hz_s": 1.19,
+   "rt60_4000hz_s": 1.0,
+   "ms_until_dense": 90,
+   "density_at_300ms": 1.02,
+   "ringing_excess_db": 1.9,
+   "left_right_likeness": -0.02,
+   "cost_percent_of_realtime": 1.6987
+  },
+  "Chamber": {
+   "rt60_s": 1.06,
+   "rt60_250hz_s": 1.16,
+   "rt60_1000hz_s": 1.19,
+   "rt60_4000hz_s": 1.02,
+   "ms_until_dense": 70,
+   "density_at_300ms": 0.89,
+   "ringing_excess_db": 1.6,
+   "left_right_likeness": -0.03,
+   "cost_percent_of_realtime": 1.1438
+  },
+  "Cathedral": {
+   "rt60_s": 1.05,
+   "rt60_250hz_s": 1.25,
+   "rt60_1000hz_s": 1.17,
+   "rt60_4000hz_s": 0.92,
+   "ms_until_dense": 140,
+   "density_at_300ms": 1.03,
+   "ringing_excess_db": 4.3,
+   "left_right_likeness": 0.01,
+   "cost_percent_of_realtime": 1.1539
+  },
+  "Ambient": {
+   "rt60_s": 1.36,
+   "rt60_250hz_s": 1.33,
+   "rt60_1000hz_s": 1.41,
+   "rt60_4000hz_s": 1.34,
+   "ms_until_dense": 90,
+   "density_at_300ms": 0.98,
+   "ringing_excess_db": 1.1,
+   "left_right_likeness": 0.0,
+   "cost_percent_of_realtime": 1.0414
+  },
+  "Vintage": {
+   "rt60_s": 1.1,
+   "rt60_250hz_s": 1.18,
+   "rt60_1000hz_s": 1.19,
+   "rt60_4000hz_s": 0.94,
+   "ms_until_dense": 70,
+   "density_at_300ms": 1.01,
+   "ringing_excess_db": 1.0,
+   "left_right_likeness": -0.01,
+   "cost_percent_of_realtime": 0.7149
+  },
+  "Shimmer": {
+   "rt60_s": 1.11,
+   "rt60_250hz_s": 1.23,
+   "rt60_1000hz_s": 1.2,
+   "rt60_4000hz_s": 1.07,
+   "ms_until_dense": 100,
+   "density_at_300ms": 0.96,
+   "ringing_excess_db": 2.0,
+   "left_right_likeness": -0.02,
+   "cost_percent_of_realtime": 1.5018
+  },
+  "Gated": {
+   "rt60_s": 0.39,
+   "rt60_250hz_s": 0.38,
+   "rt60_1000hz_s": 0.37,
+   "rt60_4000hz_s": 0.4,
+   "ms_until_dense": 60,
+   "density_at_300ms": 0.86,
+   "ringing_excess_db": -0.0,
+   "left_right_likeness": -0.01,
+   "cost_percent_of_realtime": 1.3332
+  }
+ },
+ "limiter": {
+  "true_peak_out_db": -1.04,
+  "overshoot_db": -0.04,
+  "latency_ms": 4.1,
+  "thd_60hz_6db_of_limiting_percent": 0.187,
+  "thd_1000hz_6db_of_limiting_percent": 0.0,
+  "cost_percent_of_realtime": 0.2588
+ },
+ "clipper": {
+  "false_tone_44100": -69.2,
+  "false_tone_48000": -69.4,
+  "cost_percent_of_realtime": 2.5371
+ },
+ "not_yet_audited": {
+  "echo": {
+   "cost_percent_of_realtime": 0.0976
+  },
+  "doubler": {
+   "cost_percent_of_realtime": 2.2993
+  },
+  "gate": {
+   "cost_percent_of_realtime": 0.0922
+  }
+ },
+ "engine": 2,
+ "findings": [
+  {
+   "severity": 2,
+   "module": "Reverb",
+   "text": "Cathedral: single frequencies stand 4.3 dB further out of the tail than they do in a smooth decay (target under 3 dB). This is the metallic ring a cheap reverb leaves on a vocal."
+  },
+  {
+   "severity": 2,
+   "module": "Reverb",
+   "text": "Cathedral: the echoes take 140 ms to blur into a wash (target under 80 ms for a plate or hall). Before that the tail is grainy, and consonants trigger audible flutter."
+  },
+  {
+   "severity": 1,
+   "module": "Compressor",
+   "text": "Clean: set to 120 ms release, the gain takes 309.6 ms to come two thirds of the way back after a loud passage. That is the programme-dependent release working as designed, but the dial reads faster than the compressor behaves."
+  },
+  {
+   "severity": 1,
+   "module": "Saturator",
+   "text": "Tube: driven hard, a high note leaves a false tone at -69.4 dB in the audible range (target under -80 dB). False tones land at frequencies unrelated to the music; on bright vocals they are heard as a hard, brittle edge."
+  },
+  {
+   "severity": 1,
+   "module": "De-esser",
+   "text": "When it is doing nothing it still changes the signal: the difference from the input is only -2.8 dB down (target under -60 dB). The band split is always in the path, so the voice passes through extra filters even with no esses."
+  },
+  {
+   "severity": 1,
+   "module": "Clipper",
+   "text": "Clipping a 5 kHz tone 6 dB deep leaves a false tone at -69.2 dB in the audible range (target under -80 dB). It only works on the loudest peaks of a master, so this matters less than in the saturator."
+  }
+ ]
+}

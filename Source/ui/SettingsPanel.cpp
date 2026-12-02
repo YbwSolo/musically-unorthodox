@@ -21,6 +21,9 @@ SettingsPanel::SettingsPanel (MUProcessor& p) : proc (p), takePart (p, ids::auto
     };
     styleButton (closeButton, "Done", true);
     closeButton.onClick = [this] { if (onClose) onClose(); };
+    styleButton (tryNewButton, "Open the 2.0 preview", false);
+    tryNewButton.onClick = [this] { if (onTryNewInterface) onTryNewInterface(); };
+    addChildComponent (tryNewButton);
     styleButton (resetButton, "Reset meters", false);
     resetButton.onClick = [this] { proc.resetMeters(); };
     styleButton (checkButton, "Check for updates", false);
@@ -179,7 +182,7 @@ void SettingsPanel::paint (juce::Graphics& g)
 
     g.setFont (body (11.0f)); g.setColour (textMute);
     g.drawText ("Musically Unorthodox mix assistant. In Music In Media C.I.C., Northampton.",
-                card.reduced (24, 0).removeFromBottom (58).withTrimmedRight (110), juce::Justification::centredLeft, true);
+                card.reduced (24, 0).removeFromBottom (58).withTrimmedRight (tryNewButton.isVisible() ? 300 : 110), juce::Justification::centredLeft, true);
 }
 
 void SettingsPanel::resized()
@@ -190,6 +193,8 @@ void SettingsPanel::resized()
     all.removeFromTop (58);
     auto bottom = all.removeFromBottom (58);
     closeButton.setBounds (bottom.removeFromRight (96).withSizeKeepingCentre (96, 30));
+    bottom.removeFromRight (10);
+    tryNewButton.setBounds (bottom.removeFromRight (176).withSizeKeepingCentre (176, 30));
 
     auto r = all.removeFromLeft (all.getWidth() / 2 - 16);
     all.removeFromLeft (32);

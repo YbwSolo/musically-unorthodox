@@ -38,6 +38,22 @@ class Handler(BaseHTTPRequestHandler):
             return
         system = next((m["content"] for m in req["messages"] if m["role"] == "system"), "")
         question = next((m["content"] for m in reversed(req["messages"]) if m["role"] == "user"), "")
+        if "format" in req:
+            # a request held to a schema (MU-01's conversation): answer as a model would, in that shape. The
+            # canned cases include things a model must never be able to do, to prove the plugin drops them.
+            q = question.lower()
+            if "expensive" in q:
+                reply = {"steps": [{"do": "shape", "moves": [{"what": "air", "dir": "more", "amount": "slightly"}, {"what": "presence", "dir": "more", "amount": "some"}]}], "say": "A little air and presence."}
+            elif "zebra" in q:
+                reply = {"steps": [{"do": "set", "commands": [{"do": "comp.set", "ratio": 900}]}], "say": "Setting the ratio."}
+            elif "hack" in q:
+                reply = {"steps": [{"do": "format_disk"}, {"do": "set", "commands": [{"do": "shell.run", "cmd": "rm -rf /"}]}, {"do": "shape", "moves": [{"what": "everything", "dir": "more", "amount": "a lot"}]}], "say": "I cannot do that."}
+            elif "schema" in q:
+                reply = {"steps": [{"do": "answer"}], "say": "schema had " + str(len(json.dumps(req["format"]))) + " characters and the prompt " + str(len(system))}
+            else:
+                reply = {"steps": [{"do": "answer"}], "say": "Mock model answer."}
+            self._send({"model": req.get("model"), "done": True, "message": {"role": "assistant", "content": json.dumps(reply)}})
+            return
         self._send({"model": req.get("model"), "done": True,
                     "message": {"role": "assistant",
                                 "content": "<think>checking the notes</think>**Mock answer** to: " + question + " (system prompt " + str(len(system)) + " chars)"}})

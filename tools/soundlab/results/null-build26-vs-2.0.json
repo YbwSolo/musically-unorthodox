@@ -1,0 +1,77 @@
+{
+ "what": "The same saved plugin state (made by build 26 with a chain preset fitted on a raw vocal, saved as a host saves it) opened in build 26 and in MU 2.0, and the same 48 seconds rendered through each. Driver: Source/tests/NullLab.cpp, built against both.",
+ "result": "The eight track chains come out bit for bit identical (largest sample difference 0). The two master chains differ by about 0.05 dB in level; build 26 differs from itself by more than that between two runs of the same state (largest sample difference 0.36 against 0.05), because the master's automatic level follows the clock while it measures.",
+ "chains": [
+  {
+   "chain": "808 distorted",
+   "signal_rms_db": -21.4,
+   "difference_db_re_signal": -218.6,
+   "largest_sample_difference": 0.0,
+   "samples": 4625408
+  },
+  {
+   "chain": "Drum bus parallel smash",
+   "signal_rms_db": -22.5,
+   "difference_db_re_signal": -217.5,
+   "largest_sample_difference": 0.0,
+   "samples": 4625408
+  },
+  {
+   "chain": "Hook stack",
+   "signal_rms_db": -20.3,
+   "difference_db_re_signal": -219.7,
+   "largest_sample_difference": 0.0,
+   "samples": 4625408
+  },
+  {
+   "chain": "Loud master",
+   "signal_rms_db": -19.2,
+   "difference_db_re_signal": -37.3,
+   "largest_sample_difference": 0.05324912071228027,
+   "samples": 4625408
+  },
+  {
+   "chain": "Melodic trap hard tune",
+   "signal_rms_db": -23.3,
+   "difference_db_re_signal": -216.7,
+   "largest_sample_difference": 0.0,
+   "samples": 4625408
+  },
+  {
+   "chain": "Melodic vocal smooth",
+   "signal_rms_db": -20.5,
+   "difference_db_re_signal": -219.5,
+   "largest_sample_difference": 0.0,
+   "samples": 4625408
+  },
+  {
+   "chain": "Rap vocal aggressive",
+   "signal_rms_db": -20.1,
+   "difference_db_re_signal": -219.9,
+   "largest_sample_difference": 0.0,
+   "samples": 4625408
+  },
+  {
+   "chain": "Rap vocal tuned and doubled",
+   "signal_rms_db": -20.2,
+   "difference_db_re_signal": -219.8,
+   "largest_sample_difference": 0.0,
+   "samples": 4625408
+  },
+  {
+   "chain": "Streaming master",
+   "signal_rms_db": -18.9,
+   "difference_db_re_signal": -27.8,
+   "largest_sample_difference": 0.10829687118530273,
+   "samples": 4625408
+  },
+  {
+   "chain": "Telephone effect",
+   "signal_rms_db": -22.9,
+   "difference_db_re_signal": -217.1,
+   "largest_sample_difference": 0.0,
+   "samples": 4625408
+  }
+ ],
+ "not_covered": "Automation, other sample rates and block sizes, sessions with several instances talking to each other, and real projects from students' machines."
+}

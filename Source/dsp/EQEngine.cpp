@@ -8,8 +8,106 @@ static bool isCut (EQType t) { return t == EQType::LowCut || t == EQType::HighCu
 static bool hasGain (EQType t) { return t == EQType::Bell || t == EQType::LowShelf || t == EQType::HighShelf; }
 
 // RBJ audio EQ cookbook.
+// ---- the 2.0 filter shapes ---------------------------------------------------------------------------------
+// The classic recipes map the whole analogue frequency axis onto 0..half the sample rate, which squeezes a bell
+// or shelf near the top: a +6 dB bell at 16 kHz comes out several dB short at 20 kHz. Here the poles are placed
+// where the analogue filter's are (impulse invariance) and the zeros are chosen so the level matches the analogue
+// curve: for a bell, its level and slope at the centre (M. Vicanek, "Matched Second Order Digital Filters",
+// 2016); for a shelf, a least-squares fit of the level from below the corner to near the top of the range.
+namespace
+{
+    struct Poles { double a1, a2, A0, A1, A2; };
+
+    // den: c2 s^2 + c1 s + c0, with s in units of the corner frequency w0 (radians per sample)
+    Poles placePoles (double c2, double c1, double c0, double w0) noexcept
+    {
+        const double sigma = c1 / (2.0 * c2) * w0, disc = c0 / c2 * w0 * w0 - sigma * sigma;
+        Poles p;
+        p.a1 = -2.0 * std::exp (-sigma) * (disc >= 0.0 ? std::cos (std::sqrt (disc)) : std::cosh (std::sqrt (-disc)));
+        p.a2 = std::exp (-2.0 * sigma);
+        p.A0 = (1.0 + p.a1 + p.a2) * (1.0 + p.a1 + p.a2);
+        p.A1 = (1.0 - p.a1 + p.a2) * (1.0 - p.a1 + p.a2);
+        p.A2 = -4.0 * p.a2;
+        return p;
+    }
+
+    // from the squared-magnitude numerator (B0, B1, B2) to a minimum-phase b0, b1, b2
+    bool factor (double B0, double B1, double B2, double& b0, double& b1, double& b2) noexcept
+    {
+        if (B0 < 0.0 || B1 < 0.0) return false;
+        const double W = 0.5 * (std::sqrt (B0) + std::sqrt (B1)), rad = W * W + B2;
+        if (rad < 0.0) return false;
+        b0 = 0.5 * (W + std::sqrt (rad));
+        if (b0 < 1.0e-12) return false;
+        b1 = 0.5 * (std::sqrt (B0) - std::sqrt (B1));
+        b2 = -B2 / (4.0 * b0);
+        return std::isfinite (b0) && std::isfinite (b1) && std::isfinite (b2);
+    }
+
+    bool matchedBell (double w0, double A, double q, BiquadCoeffs& out) noexcept
+    {
+        const double G = A * A;
+        const auto p = placePoles (1.0, 1.0 / (A * q), 1.0, w0);
+        const double s = std::sin (w0 * 0.5), p1 = s * s, p0 = 1.0 - p1, p2 = 4.0 * p0 * p1;
+        const double R1 = (p.A0 * p0 + p.A1 * p1 + p.A2 * p2) * G * G;
+        const double R2 = (-p.A0 + p.A1 + 4.0 * (p0 - p1) * p.A2) * G * G;
+        const double B0 = p.A0, B2 = (R1 - R2 * p1 - B0) / (4.0 * p1 * p1), B1 = R2 + B0 + 4.0 * (p1 - p0) * B2;
+        double b0, b1, b2;
+        if (! factor (B0, B1, B2, b0, b1, b2)) return false;
+        out = { (float) b0, (float) b1, (float) b2, (float) p.a1, (float) p.a2 };
+        return true;
+    }
+
+    bool matchedShelf (bool high, double w0, double A, double q, BiquadCoeffs& out) noexcept
+    {
+        const double rootA = std::sqrt (A);
+        // analogue shelf, s in units of the corner:  high: A (A s^2 + (rootA/q) s + 1) / (s^2 + (rootA/q) s + A)
+        //                                            low:  A (s^2 + (rootA/q) s + A) / (A s^2 + (rootA/q) s + 1)
+        const double n2 = high ? A : 1.0, n0 = high ? 1.0 : A, d2 = high ? 1.0 : A, d0 = high ? A : 1.0, mid = rootA / q;
+        const auto p = placePoles (d2, mid, d0, w0);
+        auto level2 = [&] (double x) noexcept          // squared level of the analogue shelf at x times the corner
+        {
+            const double x2 = x * x;
+            const double num = (n0 - n2 * x2) * (n0 - n2 * x2) + mid * mid * x2, den = (d0 - d2 * x2) * (d0 - d2 * x2) + mid * mid * x2;
+            return A * A * num / den;
+        };
+        const double B0 = p.A0 * level2 (0.0);
+        // fit B1 and B2 to the relative level at twelve points from an eighth of the corner to 92% of half the sample rate
+        constexpr int kPoints = 12;
+        const double top = 0.92 * juce::MathConstants<double>::pi, bottom = juce::jmin (top * 0.5, w0 / 8.0), ratio = std::pow (top / bottom, 1.0 / (kPoints - 1));
+        double m11 = 0, m12 = 0, m22 = 0, r1 = 0, r2 = 0, w = bottom;
+        for (int i = 0; i < kPoints; ++i, w *= ratio)
+        {
+            const double s = std::sin (w * 0.5), p1 = s * s, p0 = 1.0 - p1, p2 = 4.0 * p0 * p1;
+            const double target = level2 (w / w0) * (p.A0 * p0 + p.A1 * p1 + p.A2 * p2);
+            if (target <= 1.0e-30) continue;
+            const double u = p1 / target, v = p2 / target, rhs = 1.0 - B0 * p0 / target;
+            m11 += u * u; m12 += u * v; m22 += v * v; r1 += u * rhs; r2 += v * rhs;
+        }
+        const double det = m11 * m22 - m12 * m12;
+        if (std::abs (det) < 1.0e-300) return false;
+        const double B1 = (r1 * m22 - r2 * m12) / det, B2 = (m11 * r2 - m12 * r1) / det;
+        double b0, b1, b2;
+        if (! factor (B0, B1, B2, b0, b1, b2)) return false;
+        // the zeros must stay inside the unit circle, or the filter would not be the gentle one that was asked for
+        if (std::abs (b2) >= std::abs (b0) || std::abs (b1) >= std::abs (b0) + std::abs (b2) + 1.0e-9) return false;
+        out = { (float) b0, (float) b1, (float) b2, (float) p.a1, (float) p.a2 };
+        return true;
+    }
+}
+
 BiquadCoeffs EQEngine::computeCoefficients (const EQBandSettings& s, double fs) noexcept
 {
+    if (s.design >= 2 && (s.type == EQType::Bell || s.type == EQType::LowShelf || s.type == EQType::HighShelf))
+    {
+        const double f2 = juce::jlimit (10.0, fs * 0.49, (double) s.freqHz), q2 = juce::jlimit (0.05, 30.0, (double) s.q);
+        const double A2 = std::pow (10.0, (double) s.gainDb / 40.0), w2 = 2.0 * juce::MathConstants<double>::pi * f2 / fs;
+        BiquadCoeffs c;
+        if (std::abs (s.gainDb) < 1.0e-4f) return { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f };
+        if (s.type == EQType::Bell ? matchedBell (w2, A2, q2, c) : matchedShelf (s.type == EQType::HighShelf, w2, A2, q2, c)) return c;
+        // (a shape that cannot be matched falls through to the classic recipe)
+    }
+
     const double f = juce::jlimit (10.0, fs * 0.49, (double) s.freqHz);
     const double q = juce::jlimit (0.05, 30.0, (double) s.q);
     const double A = std::pow (10.0, (double) s.gainDb / 40.0);
@@ -149,7 +247,7 @@ void EQEngine::setBand (int index, const EQBandSettings& s) noexcept
     auto& b = bands[(size_t) index];
     const auto& t = b.target;
     if (t.enabled != s.enabled || t.type != s.type || t.freqHz != s.freqHz || t.gainDb != s.gainDb || t.q != s.q
-        || t.dynamic != s.dynamic || t.thresholdDb != s.thresholdDb || t.rangeDb != s.rangeDb || t.slope != s.slope || t.mode != s.mode)
+        || t.dynamic != s.dynamic || t.thresholdDb != s.thresholdDb || t.rangeDb != s.rangeDb || t.slope != s.slope || t.mode != s.mode || t.design != s.design)
     {
         b.target = s;
         b.dirty = true;
@@ -161,7 +259,7 @@ void EQEngine::updateBand (Band& b, float dynOffset) noexcept
     auto& c = b.current;
     const auto& t = b.target;
     const bool structural = c.type != t.type || c.slope != t.slope || c.mode != t.mode || (t.enabled && ! c.enabled);
-    c.type = t.type; c.slope = t.slope; c.mode = t.mode; c.enabled = t.enabled;
+    c.type = t.type; c.slope = t.slope; c.mode = t.mode; c.enabled = t.enabled; c.design = t.design;
     c.dynamic = t.dynamic; c.thresholdDb = t.thresholdDb; c.rangeDb = t.rangeDb;
     if (structural)
         for (auto& st : b.filters) for (auto& f : st) f.reset();

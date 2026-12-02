@@ -20,6 +20,9 @@ struct EQBandSettings
     float rangeDb = -6.0f;       // negative = cuts when loud, positive = boosts when loud
     int slope = 0;               // cut filters only: 0..3 = 12/24/36/48 dB per octave
     ChannelMode mode = ChannelMode::Stereo;
+    // 1 = the filter shapes of every build up to 2.0. 2 = the 2.0 engine: bells and shelves keep their true shape
+    // right up to the top of the hearing range instead of narrowing as they approach half the sample rate.
+    int design = 1;
 };
 
 // Normalised biquad coefficients: b0 b1 b2 a1 a2 (a0 == 1).

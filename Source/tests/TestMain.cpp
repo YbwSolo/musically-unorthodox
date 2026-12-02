@@ -1,5 +1,8 @@
 // Console test runner for the DSP and balance engine. Build target: MUTests.
+#include "../dsp/LevelProbe.h"
 #include "../dsp/VocalProbe.h"
+#include "../dsp/Saturator.h"
+#include "../dsp/EQEngine.h"
 #include "../dsp/PeakTamer.h"
 #include "../learn/Course.h"
 #include "../learn/LessonSound.h"
@@ -3055,6 +3058,161 @@ int main()
         check (titles ("how do I count the bpm of a song").startsWith ("Counting tempo") && titles ("my 808 sounds out of tune").contains ("808s") && titles ("how do I make hi hat rolls").contains ("Rolls")
                && titles ("where is the piano roll in fl studio").contains ("FL Studio") && titles ("hello").isEmpty(),
                "Questions about tempo, 808s, hi-hat rolls and FL Studio each find their own guide note", titles ("how do I count the bpm of a song") + " | " + titles ("my 808 sounds out of tune") + " | " + titles ("how do I make hi hat rolls"));
+    }
+
+    // --- the 2.0 engine: filter shapes that hold up to the top of the range, and saturation without false tones
+    {
+        // the analogue curve each band is meant to follow
+        auto analogue = [] (EQType type, double hz, double f0, double gainDb, double q)
+        {
+            const double A = std::pow (10.0, gainDb / 40.0), x = hz / f0, x2 = x * x, rootA = std::sqrt (A);
+            double n2, n1, n0, d2, d1, d0, k = 1.0;
+            if (type == EQType::Bell)           { n2 = 1; n1 = A / q; n0 = 1; d2 = 1; d1 = 1.0 / (A * q); d0 = 1; }
+            else if (type == EQType::HighShelf) { n2 = A; n1 = rootA / q; n0 = 1; d2 = 1; d1 = rootA / q; d0 = A; k = A; }
+            else                                { n2 = 1; n1 = rootA / q; n0 = A; d2 = A; d1 = rootA / q; d0 = 1; k = A; }
+            const double num = (n0 - n2 * x2) * (n0 - n2 * x2) + n1 * n1 * x2, den = (d0 - d2 * x2) * (d0 - d2 * x2) + d1 * d1 * x2;
+            return 10.0 * std::log10 (k * k * num / den);
+        };
+        for (const double rate : { 44100.0, 48000.0 })
+        {
+            double worst[3][2] = {};
+            int built = 0;
+            const EQType types[] = { EQType::Bell, EQType::HighShelf, EQType::LowShelf };
+            for (int t = 0; t < 3; ++t)
+                for (const float f0 : { 80.0f, 1000.0f, 8000.0f, 12000.0f, 16000.0f })
+                    for (const float g : { -12.0f, -6.0f, 6.0f, 12.0f })
+                        for (const float q : { 0.5f, 0.71f, 1.0f, 3.0f })
+                        {
+                            if (t > 0 && q > 1.5f) continue;
+                            if (t == 2 && f0 > 4000.0f) continue;
+                            for (int design = 1; design <= 2; ++design)
+                            {
+                                EQBandSettings b { true, types[t], f0, g, q }; b.design = design;
+                                for (double hz = 30.0; hz < juce::jmin (20000.0, rate * 0.45); hz *= 1.06)
+                                    worst[t][design - 1] = juce::jmax (worst[t][design - 1], std::abs ((double) EQEngine::bandResponseDb (b, (float) hz, rate) - analogue (types[t], hz, f0, g, q)));
+                            }
+                            ++built;
+                        }
+            const juce::String at = juce::String (rate / 1000.0, 1) + " kHz: ";
+            check (worst[0][1] < 2.0 && worst[0][1] < worst[0][0] * 0.4, "2.0 engine: bells follow their true curve to the top of the range",
+                   at + "worst " + juce::String (worst[0][1], 2) + " dB off (engine 1: " + juce::String (worst[0][0], 2) + " dB) over " + juce::String (built) + " shapes");
+            check (worst[1][1] < 0.6 && worst[2][1] < 0.3, "2.0 engine: shelves follow their true curve",
+                   at + "high shelf " + juce::String (worst[1][1], 2) + " dB (engine 1: " + juce::String (worst[1][0], 2) + "), low shelf " + juce::String (worst[2][1], 2) + " dB (engine 1: " + juce::String (worst[2][0], 2) + ")");
+        }
+        // a band at 0 dB is no filter at all, and every shape is stable and finite
+        {
+            bool ok = true;
+            for (const float f0 : { 20.0f, 500.0f, 15000.0f, 21000.0f })
+                for (const float g : { -18.0f, -0.5f, 0.0f, 0.5f, 18.0f })
+                    for (const float q : { 0.1f, 1.0f, 30.0f })
+                        for (const auto type : { EQType::Bell, EQType::HighShelf, EQType::LowShelf })
+                        {
+                            EQBandSettings b { true, type, f0, g, q }; b.design = 2;
+                            const auto c = EQEngine::computeCoefficients (b, 48000.0);
+                            for (float v : c) ok = ok && std::isfinite (v);
+                            ok = ok && std::abs (c[4]) < 1.0f && std::abs (c[3]) < 1.0f + c[4];          // poles inside the unit circle
+                        }
+            check (ok, "2.0 engine: every bell and shelf is stable across the whole range of the controls");
+        }
+        // saturation: the strongest false tone a hard-driven 5 kHz note leaves below 20 kHz
+        auto falseTone = [] (int quality, int type)
+        {
+            const double rate = 48000.0; const int n = 48000;
+            Saturator sat; sat.prepare (rate, 512, 2);
+            SaturatorSettings s; s.enabled = true; s.driveDb = 18.0f; s.mix = 1.0f; s.type = type; s.quality = quality; sat.setSettings (s);
+            juce::AudioBuffer<float> b (2, n * 2);
+            for (int i = 0; i < n * 2; ++i) { const float v = 0.5f * (float) std::sin (juce::MathConstants<double>::twoPi * 5000.0 * i / rate); b.setSample (0, i, v); b.setSample (1, i, v); }
+            for (int start = 0; start < n * 2; start += 512) { juce::AudioBuffer<float> v (b.getArrayOfWritePointers(), 2, start, juce::jmin (512, n * 2 - start)); sat.process (v); }
+            const float* x = b.getReadPointer (0) + n / 2;
+            auto level = [x, n, rate] (double hz)
+            {
+                double re = 0, im = 0;
+                for (int i = 0; i < n; ++i) { const double w = 0.5 - 0.5 * std::cos (juce::MathConstants<double>::twoPi * i / (n - 1)), ph = juce::MathConstants<double>::twoPi * hz * i / rate; re += w * x[i] * std::cos (ph); im += w * x[i] * std::sin (ph); }
+                return std::sqrt (re * re + im * im);
+            };
+            const double fund = level (5000.0);
+            double worst = 0.0;
+            for (double hz = 500.0; hz < 20000.0; hz += 500.0)
+                if (std::fmod (hz, 5000.0) > 1.0) worst = juce::jmax (worst, level (hz));
+            return 20.0 * std::log10 (worst / fund + 1.0e-12);
+        };
+        const double tape1 = falseTone (1, 0), tape2 = falseTone (2, 0), warm2 = falseTone (2, 2), tube2 = falseTone (2, 1);
+        check (tape2 < -80.0 && warm2 < -75.0 && tube2 < -60.0 && tape2 < tape1 - 30.0, "2.0 engine: hard-driven saturation leaves no audible false tones",
+               "tape " + juce::String (tape2, 1) + " dB (engine 1: " + juce::String (tape1, 1) + " dB), warm " + juce::String (warm2, 1) + " dB, tube " + juce::String (tube2, 1) + " dB");
+        // the curve is the one it always was: at low drive both engines give the same level and the same harmonics
+        {
+            const float a = Saturator::shape (0.3f, 0, 4.0f), b = Saturator::curve (0.3f * 4.0f, 0) * Saturator::levelMatch (0, 4.0f);
+            const float c = Saturator::shape (-0.2f, 1, 2.0f), d = Saturator::curve (-0.2f * 2.0f, 1) * Saturator::levelMatch (1, 2.0f);
+            const float e = Saturator::shape (0.6f, 2, 3.0f), f = Saturator::curve (0.6f * 3.0f, 2) * Saturator::levelMatch (2, 3.0f);
+            check (near (a, b, 1.0e-5f) && near (c, d, 1.0e-5f) && near (e, f, 1.0e-5f), "2.0 engine: the saturation curves themselves are unchanged");
+        }
+    }
+
+    // ---- engine 3: a closed gate only ever turns down
+    {
+        const double rate = 48000.0;
+        auto through = [rate] (int design, float levelDb)
+        {
+            Gate gate; gate.prepare (rate, 512, 2);
+            GateSettings gs; gs.enabled = true; gs.thresholdDb = -50.0f; gs.rangeDb = 20.0f; gs.design = design;
+            gate.setSettings (gs);
+            const int n = (int) (rate * 2.0);
+            juce::AudioBuffer<float> b (2, n);
+            const float amp = juce::Decibels::decibelsToGain (levelDb);
+            for (int i = 0; i < n; ++i) { const float v = amp * (float) std::sin (juce::MathConstants<double>::twoPi * 300.0 * i / rate); b.setSample (0, i, v); b.setSample (1, i, v); }
+            for (int start = 0; start < n; start += 512) { juce::AudioBuffer<float> v (b.getArrayOfWritePointers(), 2, start, juce::jmin (512, n - start)); gate.process (v); }
+            return juce::Decibels::gainToDecibels (b.getRMSLevel (0, n / 2, n / 2) * std::sqrt (2.0f)) - levelDb;
+        };
+        float worstNew = -100.0f, worstOld = -100.0f;
+        juce::String curve;
+        for (const float level : { -70.0f, -60.0f, -56.0f, -54.0f, -53.0f, -52.0f, -51.0f, -50.5f })
+        {
+            const float now = through (2, level), was = through (1, level);
+            worstNew = juce::jmax (worstNew, now); worstOld = juce::jmax (worstOld, was);
+            if (level > -54.5f) curve << juce::String (level, 1) << " dB: " << (was >= 0.0f ? "+" : "") << juce::String (was, 1) << " then, " << juce::String (now, 1) << " now; ";
+        }
+        const float deepNew = through (2, -70.0f), deepOld = through (1, -70.0f), openNew = through (2, -40.0f), openOld = through (1, -40.0f);
+        check (worstNew < 0.1f && worstOld > 6.0f && near (deepNew, deepOld, 0.05f) && near (deepNew, -20.0f, 0.3f) && near (openNew, 0.0f, 0.05f) && near (openOld, 0.0f, 0.05f),
+               "Engine 3: a closed gate never turns sound up (it used to lift what sat just under the threshold), and is otherwise unchanged", curve);
+    }
+
+    // ---- the FX order: the 2.0 page packs it itself (ui2/src/pages/orderCode.ts), so the two must agree
+    {
+        const auto a = fxorder::decode (137), b = fxorder::decode (500), c = fxorder::decode (719);
+        const fxorder::Order wantA { 1, 0, 4, 5, 3, 2 }, wantB { 4, 0, 5, 2, 1, 3 }, wantC { 5, 4, 3, 2, 1, 0 };
+        bool round = true;
+        for (int n = 0; n < fxorder::kOrders; ++n) round = round && fxorder::encode (fxorder::decode (n)) == n;
+        check (a == wantA && b == wantB && c == wantC && round, "FX order: the numbers the 2.0 page is tested against are the engine's own, and every order packs and unpacks");
+    }
+
+    // ---- build 13: the level a preset's thresholds are fitted from
+    {
+        LevelProbe probe;
+        probe.prepare (48000.0, 2);
+        juce::Random rng (7);
+        auto run = [&] (double seconds, float gain)
+        {
+            juce::AudioBuffer<float> block (2, 480);
+            for (int n = 0; n < (int) (seconds * 100.0); ++n)
+            {
+                for (int i = 0; i < 480; ++i) { const float v = (rng.nextFloat() * 2.0f - 1.0f) * gain; block.setSample (0, i, v); block.setSample (1, i, v); }
+                probe.process (block);
+            }
+        };
+        run (1.0, 0.1f);
+        const float early = probe.getHeardSeconds();
+        run (5.0, 0.1f);
+        const float singing = probe.getVoiceLevel();
+        run (10.0, 0.0f);                                  // a long pause, or the song stopped
+        const float inPause = probe.getVoiceLevel(), shortInPause = probe.getLevel();
+        run (2.0, 0.1f); run (0.5, 0.004f); run (2.0, 0.1f);      // breaths between phrases, 28 dB down
+        const float withBreaths = probe.getVoiceLevel();
+        run (6.0, 0.025f);                                 // the region is turned down by 12 dB
+        const float quieter = probe.getVoiceLevel();
+        check (early < 1.5f && near (inPause, singing, 0.01f) && shortInPause < -90.0f && near (withBreaths, singing, 0.4f) && near (quieter, singing - 12.0f, 0.5f),
+               "The level a preset is fitted from is the voice itself: held through a pause (the three-second level has gone), not pulled down by breaths, and following the track when its level really changes",
+               "singing " + juce::String (singing, 1) + " LUFS, in a 10 s pause " + juce::String (inPause, 1) + " (three-second level " + juce::String (shortInPause, 0) + "), with breaths "
+                   + juce::String (withBreaths, 1) + ", after turning the track down 12 dB " + juce::String (quieter, 1));
     }
 
     std::printf ("\n%s (%d failure%s)\n", failures == 0 ? "ALL TESTS PASSED" : "TESTS FAILED", failures, failures == 1 ? "" : "s");

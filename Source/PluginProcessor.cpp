@@ -11,6 +11,7 @@ MUProcessor::MUProcessor()
                                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "MUState", createParameterLayout())
 {
+    assistant = std::make_unique<assist::Assistant> (*this);
     auto p = [this] (const juce::String& id) { return apvts.getRawParameterValue (id); };
     pRole = p (ids::role); pBypass = p (ids::bypass); pTrim = p (ids::trim); pOut = p (ids::outputGain); pAutoBal = p (ids::autoBalance);
     pTargetLufs = p (ids::targetLufs); pTargetTp = p (ids::targetTruePeak); pMasterAutoTrim = p (ids::masterAutoTrim); pPeakGuard = p (ids::peakGuard); pMaxGain = p (ids::maxGain);
@@ -105,6 +106,7 @@ void MUProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     const int ch = juce::jmax (1, getTotalNumOutputChannels());
     lessonSound.prepare (sampleRate);
+    booth.prepare (sampleRate, samplesPerBlock);
     loudness.prepare (sampleRate, samplesPerBlock, ch);
     mixMeter.prepare (sampleRate, samplesPerBlock, ch);
     inMeter.prepare (sampleRate, samplesPerBlock, ch);
@@ -179,6 +181,7 @@ void MUProcessor::pullParameters()
     GateSettings g;
     g.enabled = pGateOn->load() > 0.5f; g.thresholdDb = pGateThr->load(); g.rangeDb = pGateRange->load();
     g.attackMs = pGateAtt->load(); g.releaseMs = pGateRel->load(); g.holdMs = pGateHold->load();
+    g.design = engineVersion.load() >= 3 ? 2 : 1;
     gate.setSettings (g);
 
     eq.setEnabled (pEqOn->load() > 0.5f);
@@ -202,6 +205,7 @@ void MUProcessor::pullParameters()
 
     SaturatorSettings s;
     s.enabled = pSatOn->load() > 0.5f; s.driveDb = pSatDrive->load(); s.mix = pSatMix->load() * 0.01f; s.type = (int) pSatType->load();
+    s.quality = engineVersion.load();
     saturator.setSettings (s);
 
     RiderSettings r;
@@ -323,6 +327,7 @@ void MUProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
         else buffer.clear (c, 0, n);
     }
     if (n == 0) return;
+    booth.capture (buffer);         // the practice booth records the track as it arrives, when a lesson asks it to
 
     // the song's tempo and where the song is, for everything that keeps time with it
     bool playing = false, haveTime = false, haveBeats = false;
@@ -339,6 +344,8 @@ void MUProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
         }
     hostPlaying.store (playing && haveTime, std::memory_order_relaxed);
     if (haveTime) hostSeconds.store (seconds, std::memory_order_relaxed);
+    hostBeatsKnown.store (haveBeats, std::memory_order_relaxed);
+    if (haveBeats) hostBeats.store (quarterNotes, std::memory_order_relaxed);
     tuner.setTimeline (playing && haveTime, seconds);
     chop.setTimeline (playing && haveBeats, quarterNotes);
     {
@@ -446,7 +453,7 @@ void MUProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
             else smoother.process (buffer);
         }
 
-        if (deltaOnly) saturator.setSettings ({});     // delay only, so timing stays the same while auditioning
+        if (deltaOnly) saturator.setSettings (saturatorOff());     // delay only, so timing stays the same while auditioning
         saturator.process (buffer);
 
         if (! deltaOnly)
@@ -512,7 +519,7 @@ void MUProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
     {
         // keep the latency-bearing stages running so bypass does not shift timing
         tuner.process (buffer, true);
-        saturator.setSettings ({});
+        saturator.setSettings (saturatorOff());
         saturator.process (buffer);
         if (master) mixMeter.process (buffer);
         clipper.setEnabled (false);
@@ -573,7 +580,7 @@ void MUProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuff
         }
     }
     // The Learn section's examples, last of all: after every meter and measurement, and never in a bounce.
-    if (! isNonRealtime()) lessonSound.process (buffer);
+    if (! isNonRealtime()) { lessonSound.process (buffer); booth.render (buffer); }
 }
 
 void MUProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -585,7 +592,7 @@ void MUProcessor::processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::
     clipper.setActive (getEffectiveRole() == Role::Master);
     clipper.setEnabled (false);
     tuner.process (buffer, true);
-    saturator.setSettings ({});
+    saturator.setSettings (saturatorOff());
     saturator.process (buffer);
     clipper.process (buffer);
     maximizer.process (buffer);
@@ -599,6 +606,17 @@ void MUProcessor::pumpAnalysis()
     preSpectrum.pump();
 }
 
+// A preset that was loaded before enough of the track had been heard is fitted once it has been.
+void MUProcessor::lateFitTick()
+{
+    if (! fitPending || inputProbe.getHeardSeconds() < kFitHeardSeconds + 1.0f) return;
+    fitPending = false;
+    if (std::abs (getParam (ids::compThreshold) - fitPendingMark) > 0.05f) return;      // not if the thresholds have been set by hand since
+    juce::String note;
+    fitThresholds (fitPendingRole, note);
+    fitNote = "Now that the track has played, the preset's thresholds are fitted to it (" + juce::String (inputProbe.getVoiceLevel(), 1) + " LUFS).";
+}
+
 void MUProcessor::timerCallback()
 {
     loudness.readIntegrated();
@@ -609,6 +627,8 @@ void MUProcessor::timerCallback()
     noteEqForMeasurement();
     updateLatency();
     lufsHistory.push (loudness.getShortTerm());
+
+    lateFitTick();
 
     RoleFeatures f;
     f.valid = spectrum.hasLongTerm() && loudness.isActive();
@@ -779,6 +799,9 @@ void MUProcessor::moveTrimAfterChain()
 
 float MUProcessor::toolLevel() const
 {
+    // once a few seconds of the performance have been heard: the level of the last four seconds that had sound in
+    // them, which holds through pauses and with the song stopped. Before that, the last three seconds as they are.
+    if (inputProbe.getHeardSeconds() >= kFitHeardSeconds) return inputProbe.getVoiceLevel();
     const float in = inputProbe.getLevel();
     return in > -70.0f ? in : loudness.getShortTerm() - faderDb();
 }
@@ -841,6 +864,9 @@ void MUProcessor::setBandSettings (int b, const EQBandSettings& s)
 
 void MUProcessor::applyMaskingCut (float hz, float db)
 {
+    // asked for from another track's plugin: it goes into this one's undo, so it can be taken back here
+    const auto before = commands.capture();
+    struct Record { MUProcessor& p; const std::vector<float>& b; float hz; ~Record() { p.commands.record (b, "Room made for the vocal at " + juce::String (juce::roundToInt (hz)) + " Hz"); } } record { *this, before, hz };
     EQBandSettings s;
     s.enabled = true; s.type = EQType::Bell; s.freqHz = hz; s.gainDb = 0.0f; s.q = 1.4f;
     // Masking cuts are dynamic: they only bite while this track is actually loud there. The threshold is
@@ -1642,6 +1668,11 @@ void MUProcessor::setAutoBalanceMode (bool on)
     if (isMasterInstance()) bus->setAutoBalance (on, currentTargets());
 }
 
+juce::String MUProcessor::askFromElsewhere (const juce::String& text, const juce::String& from)
+{
+    return assistant != nullptr ? assistant->sayFromElsewhere (text, from) : juce::String();
+}
+
 void MUProcessor::balanceNow()
 {
     auto plan = bus->computePlan (currentTargets());
@@ -1693,9 +1724,16 @@ juce::String MUProcessor::autoCompressor()
 // gain reduction it was designed for whatever level the track was recorded at.
 void MUProcessor::fitThresholds (Role presetRole, juce::String& note)
 {
-    if (loudness.getShortTerm() <= -60.0f)
+    // A preset loaded before the track has played, or on its first quiet word, cannot know the level yet. It used
+    // to be left with thresholds that did not fit (far too much compression, or hardly any). Now it is fitted with
+    // whatever has been heard, and fitted again by itself once five seconds of the performance have gone by.
+    const bool heardEnough = inputProbe.getHeardSeconds() >= kFitHeardSeconds;
+    fitPending = ! heardEnough;
+    fitPendingRole = presetRole;
+    if (! heardEnough && loudness.getShortTerm() <= -60.0f && inputProbe.getLevel() <= -70.0f)
     {
-        if (getParam (ids::compEnabled) > 0.5f) note = " Play the track and load the preset again to fit its thresholds to your level.";
+        if (getParam (ids::compEnabled) > 0.5f) note = " Its thresholds will be fitted to your level by themselves once the track has played for a few seconds.";
+        fitPendingMark = getParam (ids::compThreshold);
         return;
     }
     // the level the tools themselves hear: the track as it comes in, before any of them has touched it
@@ -1732,7 +1770,9 @@ void MUProcessor::fitThresholds (Role presetRole, juce::String& note)
             const float bandLevel = spectrum.hasLongTerm() ? spectrum.longTermBandDbAt (getParam (ids::eqBandFreq (b))) - post : level - 12.0f;
             setParam (ids::eqBandThr (b), juce::jlimit (-60.0f, 0.0f, bandLevel + 3.0f));
         }
-    note = " Thresholds fitted to this track (" + juce::String (level, 1) + " LUFS).";
+    note = heardEnough ? " Thresholds fitted to this track (" + juce::String (level, 1) + " LUFS)."
+                       : " Thresholds fitted to what has been heard so far (" + juce::String (level, 1) + " LUFS); they will be fitted again by themselves when more of the track has played.";
+    fitPendingMark = getParam (ids::compThreshold);
 }
 
 juce::String MUProcessor::applyChainPreset (int index)
@@ -2713,6 +2753,7 @@ EQBandSettings MUProcessor::getBandSettings (int b) const
     s.rangeDb = bp.range->load();
     s.slope = (int) bp.slope->load();
     s.mode = (ChannelMode) (int) bp.mode->load();
+    s.design = engineVersion.load();
     return s;
 }
 
@@ -2756,6 +2797,7 @@ void MUProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("version", MU_VERSION_STRING, nullptr);
     state.setProperty ("uiTabs", 8, nullptr);
     state.setProperty ("trimAfter", ! trimBeforeChain.load(), nullptr);
+    state.setProperty ("engine", engineVersion.load(), nullptr);
     // the level the master has arrived at, so that a project that is opened again (or bounced straight away)
     // starts at that level and does not have to find it again over the first seconds of the song
     if (isMasterInstance() && std::abs (masterTrimDb.load()) > 0.001f)
@@ -2781,6 +2823,8 @@ void MUProcessor::setStateInformation (const void* data, int sizeInBytes)
             auto tree = juce::ValueTree::fromXml (*xml);
             apvts.replaceState (tree);
             autoBalanceMode = (bool) tree.getProperty ("autoBalanceMode", false);
+            // a song saved before the 2.0 engine has no figure here: it keeps the engine it was mixed on
+            engineVersion.store (juce::jlimit (1, kEngineNewest, (int) tree.getProperty ("engine", 1)));
             // A song saved before these controls existed was tuned without them: keep it that way.
             bool hasSlides = false;
             for (int i = 0; i < tree.getNumChildren(); ++i) hasSlides = hasSlides || tree.getChild (i).getProperty ("id").toString() == ids::tuneSlides;
@@ -2806,9 +2850,13 @@ void MUProcessor::setStateInformation (const void* data, int sizeInBytes)
     }
 }
 
+// The track's name is a plain string in JUCE up to 8.0.4 and an optional one from 8.0.5: this reads either.
+static juce::String trackNameFrom (const juce::String& name) { return name; }
+template <typename Text> static juce::String trackNameFrom (const std::optional<Text>& name) { return name.has_value() ? juce::String (*name) : juce::String(); }
+
 void MUProcessor::updateTrackProperties (const TrackProperties& properties)
 {
-    if (properties.name.isNotEmpty()) trackName = properties.name;
+    if (const auto name = trackNameFrom (properties.name); name.isNotEmpty()) trackName = name;
     if (bus->onSessionChanged) bus->onSessionChanged();
 }
 

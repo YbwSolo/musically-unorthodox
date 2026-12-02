@@ -5,6 +5,7 @@
 #include "state/ParameterIDs.h"
 #include "state/ParameterLayout.h"
 #include "state/ChainPresets.h"
+#include "command/CommandCenter.h"
 #include "dsp/LoudnessMeter.h"
 #include "dsp/SpectrumAnalyzer.h"
 #include "dsp/EQEngine.h"
@@ -41,6 +42,8 @@
 #include "analysis/ReverbAdvisor.h"
 #include "state/ModulePresets.h"
 #include "state/UserPresets.h"
+#include "learn/PracticeBooth.h"
+#include "assistant/Assistant.h"
 #include "update/Updater.h"
 #include "ai/LocalAI.h"
 #include "state/LocalSettings.h"
@@ -66,6 +69,9 @@ struct CheckItem
 //   trim -> tune -> gate -> EQ -> compressor -> de-esser -> smooth -> saturation -> rider -> vocal space
 //        -> doubler + harmony + shift (side by side, all hearing the clean voice) -> phone -> lo-fi -> motion -> chop
 //        -> delay -> reverb -> stereo -> output -> [tracks: peak guard] [master: auto trim -> maximizer] -> metering
+/** 1 = every build up to 2.0. 2 = bells and shelves that keep their shape to the top of the range; 8x oversampled saturation. */
+static constexpr int kEngineNewest = 3;
+
 class MUProcessor : public juce::AudioProcessor,
                     public SessionClient,
                     private juce::Timer
@@ -84,7 +90,11 @@ public:
     void processBlockBypassed (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
+   #if MU_PREVIEW
+    const juce::String getName() const override { return "MU 2 Preview"; }
+   #else
     const juce::String getName() const override { return "Musically Unorthodox"; }
+   #endif
     // MIDI reaches the plugin only where the format allows an effect to have it: VST3 and the standalone app on
     // Windows. An Audio Unit effect in Logic is never sent MIDI, so on a Mac the chords come from the grid.
    #if JUCE_WINDOWS
@@ -118,6 +128,8 @@ public:
     void setTrimDb (float db) override;
     bool acceptsBalance() const override;
     void setAcceptsBalance (bool on) override { setParam (ids::autoBalance, on ? 1.0f : 0.0f); }
+    juce::String askFromElsewhere (const juce::String& text, const juce::String& from) override;
+    int getSlot() const noexcept { return slot; }
     bool fillBandsDb (std::array<float, kAnalysisBands>& out) const override;
     void applyMaskingCut (float hz, float db) override;
     float cutDbNear (float hz) const override;
@@ -136,11 +148,22 @@ public:
 
     // Access for the editor
     juce::AudioProcessorValueTreeState apvts;
+    /** every change that does not come from a hand on a control goes through here: checked, previewable, undoable */
+    mu::cmd::CommandCenter commands { apvts };
     SessionBus& getBus() { return *bus; }
     Updater& getUpdater() { return *updater; }
     LocalAI& getAI() { return *ai; }
     // The Learn section's own sounds (notes, an 808, drums), mixed in after everything is measured and never into a bounce.
     LessonSound& getLessonSound() { return lessonSound; }
+    // MU 2.0: the practice booth lessons play through (its own tools and settings: nothing of the mix is touched),
+    // and MU-01's conversation, kept here so it is still there when the window is closed and opened again
+    learn::PracticeBooth& getBooth() { return booth; }
+    static constexpr float kFitHeardSeconds = 4.0f;      // how much of a performance a level is trusted from
+    bool isFitPending() const { return fitPending; }
+    void lateFitTick();                                  // called from the timer; the labs call it themselves
+    /** what the late fitting of a preset did, once: empty when there is nothing new to say */
+    juce::String takeFitNote() { auto n = fitNote; fitNote.clear(); return n; }
+    assist::Assistant& getAssistant() { return *assistant; }
     TempoDetector& getTempoDetector() { return tempoDetector; }
     uint64_t getSamplesProcessed() const { return samplesProcessed.load (std::memory_order_relaxed); }     // stands still when the host is not running the plugin
     LocalSettings& getSettings() { return *settings; }
@@ -169,6 +192,9 @@ public:
     const Reverb& getReverb() const { return reverb; }
     double getHostBpm() const { return hostBpm.load(); }
     bool hasHostTempo() const { return hostTempoKnown.load(); }
+    // where the song is, in quarter notes, when the host says (MU 2.0: the robot keeps time with it)
+    bool hasHostBeats() const { return hostBeatsKnown.load (std::memory_order_relaxed); }
+    double getHostBeats() const { return hostBeats.load (std::memory_order_relaxed); }
     bool isStereoOut() const { return getTotalNumOutputChannels() > 1; }
     const Echo& getEcho() const { return echo; }
     const PitchFX& getPitchFX() const { return pitchFx; }
@@ -211,6 +237,11 @@ public:
     int getInstanceNumber() const { return instanceNumber; }
     juce::String getTrackName() const { return trackName; }
     bool isMasterInstance() const { return getEffectiveRole() == Role::Master; }
+    /** the sound engine generation this instance runs (see kEngineNewest), and moving a song to another one */
+    int getEngineVersion() const noexcept { return engineVersion.load(); }
+    void setEngineVersion (int v) noexcept { engineVersion.store (juce::jlimit (1, kEngineNewest, v)); }
+    /** the saturator switched off but still on this instance's engine, so its delay does not change */
+    SaturatorSettings saturatorOff() const noexcept { SaturatorSettings s; s.quality = engineVersion.load(); return s; }
     float getMasterAutoTrimDb() const { return masterTrimDb.load(); }
     bool isAutoLevelHeld() const { return autoLevelHeld.load(); }     // the limiter is at its sensible maximum, so the target was not chased further
     juce::String getCurrentPresetName() const { return currentPreset; }
@@ -379,6 +410,13 @@ private:
     Rider rider;
     PeakTamer tamer;                              // holds the loudest syllables (tracks only)
     LessonSound lessonSound;
+    // a preset's thresholds wait for the track's level when it was loaded before enough had been heard
+    bool fitPending = false;
+    Role fitPendingRole = Role::Vocal;
+    float fitPendingMark = 0.0f;
+    juce::String fitNote;
+    learn::PracticeBooth booth;
+    std::unique_ptr<assist::Assistant> assistant;
     VocalProbe vocalProbe;                        // what Finish measures a track's output by
     VocalSpace vocalSpace;
     StereoTool stereo;
@@ -437,6 +475,8 @@ private:
     bool captureSeen = false;
     std::atomic<double> hostBpm { 120.0 };
     std::atomic<bool> hostTempoKnown { false };
+    std::atomic<bool> hostBeatsKnown { false };
+    std::atomic<double> hostBeats { 0.0 };
     juce::AudioBuffer<float> deltaBuffer;
     juce::SmoothedValue<float> trimGain { 1.0f }, outGain { 1.0f }, masterTrimGain { 1.0f };
     std::atomic<float> masterTrimDb { 0.0f };
@@ -467,6 +507,9 @@ private:
     using AF = std::atomic<float>*;
     AF pRole = nullptr, pBypass = nullptr, pTrim = nullptr, pOut = nullptr, pAutoBal = nullptr;
     std::atomic<bool> trimBeforeChain { false };
+    // Which generation of the sound engine this instance runs. A song saved before 2.0 has no figure and keeps
+    // engine 1, so it sounds exactly as it did; a new instance starts on the newest. See docs in tools/soundlab.
+    std::atomic<int> engineVersion { kEngineNewest };
     BandArray measuredThroughEq {};       // what the EQ was doing, band by band, while the long-term spectrum was being measured
     void noteEqForMeasurement();
     void restartSpectrumAverage();
