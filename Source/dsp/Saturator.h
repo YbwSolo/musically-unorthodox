@@ -14,6 +14,7 @@ struct SaturatorSettings
     int type = 0;        // 0 tape, 1 tube, 2 warm
     // 1 = as every build up to 2.0 sounded (2x oversampling). 2 = the 2.0 engine: 8x oversampling, so driving it hard
     // no longer folds false tones back into the audible range, and drive changes glide instead of stepping.
+    // 4 = the tube's own curve is replaced (see kSmoothTube).
     int quality = 1;
 };
 
@@ -26,6 +27,15 @@ public:
     void setSettings (const SaturatorSettings& s) noexcept { settings = s; }
     void process (juce::AudioBuffer<float>& buffer) noexcept;
 
+    // The tube as it was up to engine 3 made its even harmonics by turning the negative half of the wave down to
+    // 85 %. That is a corner at zero, and a corner at zero distorts a quiet sound exactly as much as a loud one:
+    // 3.4 % on a tone at -40 dBFS, where a valve would be clean, and with harmonics that fall away slowly (the
+    // fifth only 15 dB under the second). From engine 4 the tube is one smooth curve, a tanh worked off-centre:
+    // the same amount of colour as before on loud sounds (within a decibel at -6 and -12 dBFS), mostly second
+    // harmonic, and fading to nothing as the sound gets quieter. The price of an even curve is a little more
+    // difference tone under two close high notes (measured in tools/soundlab/results/sat-compare-build21.json).
+    // curve() and levelMatch() take this as type kSmoothTube.
+    static constexpr int kSmoothTube = 3;
     static float shape (float x, int type, float drive) noexcept;
     /** the curve alone, without level compensation, and the compensation for a drive (2.0 engine) */
     static float curve (float in, int type) noexcept;

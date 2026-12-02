@@ -41,6 +41,7 @@ float Saturator::curve (float in, int type) noexcept
     {
         case 1:  { const float pos = in >= 0.0f ? in : in * 0.85f; return std::tanh (pos / (1.0f + std::abs (pos)) * 1.6f); }
         case 2:  { const float c = juce::jlimit (-1.5f, 1.5f, in); return std::tanh ((c - (c * c * c) / 6.75f) * 0.9f); }
+        case kSmoothTube: return std::tanh (1.6f * (in + 0.15f)) - 0.23549575f;          // less tanh (1.6 * 0.15), so silence stays silence
         // tanh(x) from tanh(x/2), so the tape curve needs one tanh instead of three
         default: { const float h = std::tanh (in * 0.5f); return 2.0f * h / (1.0f + h * h) + 0.03f * h * h; }
     }
@@ -49,6 +50,7 @@ float Saturator::curve (float in, int type) noexcept
 float Saturator::levelMatch (int type, float drive) noexcept
 {
     const float ref = 0.25f * juce::jmax (1.0f, drive);
+    if (type == kSmoothTube) return 0.25f / juce::jmax (1.0e-4f, 0.5f * (curve (ref, kSmoothTube) - curve (-ref, kSmoothTube)));      // the two halves differ: their average
     const float refOut = type == 0 ? std::tanh (ref) : type == 1 ? std::tanh (ref / (1.0f + ref) * 1.6f) : std::tanh ((ref - ref * ref * ref / 6.75f) * 0.9f);
     return 0.25f / juce::jmax (1.0e-4f, refOut);
 }
@@ -131,10 +133,11 @@ void Saturator::process (juce::AudioBuffer<float>& buffer) noexcept
         auto up = osHq->processSamplesUp (block);
         // drive and its level match glide across the block; the curve itself is the same as it always was
         const float d0 = juce::jmax (1.0f, lastDrive), d1 = juce::jmax (1.0f, driveSmooth.getTargetValue());
-        const float g0 = levelMatch (settings.type, d0), g1 = levelMatch (settings.type, d1);
+        const int matchType = settings.type == 1 && settings.quality >= 4 ? kSmoothTube : settings.type;
+        const float g0 = levelMatch (matchType, d0), g1 = levelMatch (matchType, d1);
         const size_t len = up.getNumSamples();
         const float step = len > 1 ? 1.0f / (float) (len - 1) : 0.0f;
-        const int type = settings.type;
+        const int type = settings.type == 1 && settings.quality >= 4 ? kSmoothTube : settings.type;
         for (size_t c = 0; c < up.getNumChannels(); ++c)
         {
             auto* d = up.getChannelPointer (c);

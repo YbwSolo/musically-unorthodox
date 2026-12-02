@@ -963,6 +963,30 @@ int main()
             bool monotonic = true;
             for (float x = 0.0f; x < 3.0f; x += 0.01f) monotonic = monotonic && Clipper::shape (x + 0.01f, 0.5f, 0.6f) >= Clipper::shape (x, 0.5f, 0.6f) && Clipper::shape (x, 0.5f, 0.6f) <= 0.5f + 1.0e-6f;
             check (monotonic, "The clipper's curve only ever rises and never passes its threshold");
+
+            // What the clipper does not do, written down so it is never taken for a ceiling. Its rounding is done at four
+            // times the sample rate; coming back down removes the harmonics above the top of hearing, and a peak without
+            // them stands a little taller again. On a high, loud tone that is over a decibel; on real mixes it measured up
+            // to about one (tools/soundlab/results/clip-overshoot-build20.json). The limiter after it is what holds the
+            // ceiling, and this checks that it does.
+            const auto high = tones ({ { 6163.0f, 1.8f } }, 1.0);
+            int late2 = 0;
+            auto shaved = [&]
+            {
+                juce::AudioBuffer<float> b (high);
+                Clipper c; c.prepare (fs, 512, 2); c.setActive (true); c.setEnabled (true); c.setThresholdDb (-1.0f); c.setSoftness (0.0f); c.reset();
+                late2 = c.getLatencySamples();
+                eachBlock (b, 512, [&c] (juce::AudioBuffer<float>& v) { c.process (v); });
+                return b;
+            }();
+            const float over = juce::Decibels::gainToDecibels (shaved.getMagnitude (0, (int) fs / 2, (int) fs / 2)) + 1.0f;
+            Maximizer lim; lim.prepare (fs, 512, 2); lim.setActive (true); lim.setEnabled (true); lim.setGainDb (0.0f); lim.setCeilingDb (-1.0f);
+            LoudnessMeter after; after.prepare (fs, 512, 2);
+            int at = 0;
+            eachBlock (shaved, 512, [&] (juce::AudioBuffer<float>& v) { lim.process (v); if (at > (int) fs / 4) after.process (v); at += v.getNumSamples(); });
+            check (over > 0.3f && over < 2.5f && after.getTruePeakHold() <= -0.9f,
+                   "The clipper alone lets a loud high tone stand a little over its threshold (known, and bounded); the limiter after it holds the true peak at the ceiling",
+                   "clipper alone " + juce::String (over, 2) + " dB over its threshold; after the limiter " + juce::String (after.getTruePeakHold(), 2) + " dBTP for a ceiling of -1");
         }
 
         // what the probe measures
@@ -3175,6 +3199,64 @@ int main()
         const float deepNew = through (2, -70.0f), deepOld = through (1, -70.0f), openNew = through (2, -40.0f), openOld = through (1, -40.0f);
         check (worstNew < 0.1f && worstOld > 6.0f && near (deepNew, deepOld, 0.05f) && near (deepNew, -20.0f, 0.3f) && near (openNew, 0.0f, 0.05f) && near (openOld, 0.0f, 0.05f),
                "Engine 3: a closed gate never turns sound up (it used to lift what sat just under the threshold), and is otherwise unchanged", curve);
+    }
+
+    // ---- engine 4: the tube saturation is a smooth curve
+    {
+        auto eachBlock = [] (juce::AudioBuffer<float>& b, int size, const std::function<void (juce::AudioBuffer<float>&)>& fn)
+        {
+            for (int start = 0; start < b.getNumSamples(); start += size)
+            {
+                juce::AudioBuffer<float> v (b.getArrayOfWritePointers(), b.getNumChannels(), start, juce::jmin (size, b.getNumSamples() - start));
+                fn (v);
+            }
+        };
+        auto tones = [fs] (std::initializer_list<std::pair<float, float>> list, double seconds)
+        {
+            juce::AudioBuffer<float> b (2, (int) (fs * seconds)); b.clear();
+            for (auto& t : list)
+                for (int i = 0; i < b.getNumSamples(); ++i) { const float v = t.second * (float) std::sin (juce::MathConstants<double>::twoPi * t.first * i / fs); b.addSample (0, i, v); b.addSample (1, i, v); }
+            return b;
+        };
+        auto thdOf = [&] (int quality, float levelDb, float driveDb, float* second = nullptr, float* fifth = nullptr)
+        {
+            Saturator sat; sat.prepare (fs, 512, 2);
+            SaturatorSettings st; st.enabled = true; st.type = 1; st.driveDb = driveDb; st.mix = 1.0f; st.quality = quality;
+            sat.setSettings (st);
+            auto b = tones ({ { 220.0f, juce::Decibels::decibelsToGain (levelDb) } }, 2.0);
+            eachBlock (b, 512, [&sat] (juce::AudioBuffer<float>& v) { sat.process (v); });
+            // the level of each harmonic of 220 Hz over the second second, by correlation
+            auto at = [&] (double hz)
+            {
+                double re = 0.0, im = 0.0; const int from = (int) fs, n = (int) fs;
+                for (int i = 0; i < n; ++i) { const double w = 0.5 - 0.5 * std::cos (2.0 * juce::MathConstants<double>::pi * i / n), p = 2.0 * juce::MathConstants<double>::pi * hz * i / fs; re += w * b.getSample (0, from + i) * std::cos (p); im += w * b.getSample (0, from + i) * std::sin (p); }
+                return std::sqrt (re * re + im * im);
+            };
+            const double fund = at (220.0);
+            double sum = 0.0;
+            for (int k = 2; k <= 20; ++k) { const double h = at (220.0 * k); sum += h * h; }
+            if (second != nullptr) *second = (float) (20.0 * std::log10 (at (440.0) / fund + 1.0e-12));
+            if (fifth != nullptr) *fifth = (float) (20.0 * std::log10 (at (1100.0) / fund + 1.0e-12));
+            return (float) (20.0 * std::log10 (std::sqrt (sum) / fund + 1.0e-12));
+        };
+        float h2 = 0.0f, h5 = 0.0f, h5Old = 0.0f;
+        const float loudOld = thdOf (3, -12.0f, 6.0f, nullptr, &h5Old), loudNew = thdOf (4, -12.0f, 6.0f, &h2, &h5);
+        const float quietOld = thdOf (3, -40.0f, 6.0f), quietNew = thdOf (4, -40.0f, 6.0f);
+        check (std::abs (loudNew - loudOld) < 1.5f && quietOld > -31.0f && quietNew < -45.0f && h2 > -26.0f && h5 < h5Old - 12.0f,
+               "Engine 4 tube: as much colour as before on a loud tone, mostly second harmonic, far less of the high ones, and a quiet tone is no longer distorted as much as a loud one",
+               "at -12 dBFS " + juce::String (loudOld, 1) + " then " + juce::String (loudNew, 1) + " dB; at -40 dBFS " + juce::String (quietOld, 1) + " then " + juce::String (quietNew, 1)
+                   + " dB; 2nd harmonic " + juce::String (h2, 1) + ", 5th " + juce::String (h5Old, 1) + " then " + juce::String (h5, 1));
+        // silence in, silence out, and the level of a -12 dBFS tone is kept
+        Saturator sat; sat.prepare (fs, 512, 2);
+        SaturatorSettings st; st.enabled = true; st.type = 1; st.driveDb = 9.0f; st.mix = 1.0f; st.quality = 4;
+        sat.setSettings (st);
+        juce::AudioBuffer<float> hush (2, (int) fs); hush.clear();
+        eachBlock (hush, 512, [&sat] (juce::AudioBuffer<float>& v) { sat.process (v); });
+        auto loudTone = tones ({ { 220.0f, 0.25f } }, 1.0);
+        eachBlock (loudTone, 512, [&sat] (juce::AudioBuffer<float>& v) { sat.process (v); });
+        const float kept = juce::Decibels::gainToDecibels (loudTone.getRMSLevel (0, (int) fs / 2, (int) fs / 2) / (0.25f * 0.7071f));
+        check (hush.getMagnitude (0, (int) fs / 2, (int) fs / 2) < 1.0e-5f && std::abs (kept) < 1.0f, "Engine 4 tube: silence stays silent, and a -12 dBFS tone keeps its level when driven",
+               "silence " + juce::String (hush.getMagnitude (0, (int) fs / 2, (int) fs / 2), 7) + ", level change " + juce::String (kept, 2) + " dB at 9 dB of drive");
     }
 
     // ---- Smart Stutter, first stage

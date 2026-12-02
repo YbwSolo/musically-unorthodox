@@ -1,0 +1,133 @@
+{
+ "what": "How far a peak stands over the soft clipper's own threshold after it, on 60 seconds of three full mixes (A, B, C; the recordings are not in the repository). Measured with MUSoundLab, module clip, build 20.",
+ "reading": "At the default softness (0.5) a clipped peak is left 0.1 to 1.0 dB over the clipper's threshold. The true-peak limiter that always follows it holds the ceiling (tested in MUTests). Modelled alternatives: a second clipping pass roughly halves the overshoot and doubles the clipper's latency; with the soft knee a second pass also re-shapes everything in the knee and pulls peaks about half a decibel under the threshold. Left as it is; no engine change.",
+ "worst_true_peak_over_threshold_db": 1.09,
+ "rows": [
+  {
+   "mix": "A",
+   "tallest_peak_over_threshold_db": 2.0,
+   "softness": 0.0,
+   "sample_peak_over_threshold_db": 0.31,
+   "true_peak_over_threshold_db": 0.37
+  },
+  {
+   "mix": "A",
+   "tallest_peak_over_threshold_db": 2.0,
+   "softness": 0.5,
+   "sample_peak_over_threshold_db": 0.05,
+   "true_peak_over_threshold_db": 0.09
+  },
+  {
+   "mix": "A",
+   "tallest_peak_over_threshold_db": 2.0,
+   "softness": 1.0,
+   "sample_peak_over_threshold_db": -0.36,
+   "true_peak_over_threshold_db": -0.35
+  },
+  {
+   "mix": "A",
+   "tallest_peak_over_threshold_db": 4.0,
+   "softness": 0.0,
+   "sample_peak_over_threshold_db": 0.58,
+   "true_peak_over_threshold_db": 0.69
+  },
+  {
+   "mix": "A",
+   "tallest_peak_over_threshold_db": 4.0,
+   "softness": 0.5,
+   "sample_peak_over_threshold_db": 0.37,
+   "true_peak_over_threshold_db": 0.55
+  },
+  {
+   "mix": "A",
+   "tallest_peak_over_threshold_db": 4.0,
+   "softness": 1.0,
+   "sample_peak_over_threshold_db": 0.01,
+   "true_peak_over_threshold_db": 0.15
+  },
+  {
+   "mix": "B",
+   "tallest_peak_over_threshold_db": 2.0,
+   "softness": 0.0,
+   "sample_peak_over_threshold_db": 0.66,
+   "true_peak_over_threshold_db": 0.68
+  },
+  {
+   "mix": "B",
+   "tallest_peak_over_threshold_db": 2.0,
+   "softness": 0.5,
+   "sample_peak_over_threshold_db": 0.42,
+   "true_peak_over_threshold_db": 0.43
+  },
+  {
+   "mix": "B",
+   "tallest_peak_over_threshold_db": 2.0,
+   "softness": 1.0,
+   "sample_peak_over_threshold_db": -0.08,
+   "true_peak_over_threshold_db": -0.07
+  },
+  {
+   "mix": "B",
+   "tallest_peak_over_threshold_db": 4.0,
+   "softness": 0.0,
+   "sample_peak_over_threshold_db": 0.91,
+   "true_peak_over_threshold_db": 1.09
+  },
+  {
+   "mix": "B",
+   "tallest_peak_over_threshold_db": 4.0,
+   "softness": 0.5,
+   "sample_peak_over_threshold_db": 0.77,
+   "true_peak_over_threshold_db": 0.96
+  },
+  {
+   "mix": "B",
+   "tallest_peak_over_threshold_db": 4.0,
+   "softness": 1.0,
+   "sample_peak_over_threshold_db": 0.44,
+   "true_peak_over_threshold_db": 0.62
+  },
+  {
+   "mix": "C",
+   "tallest_peak_over_threshold_db": 2.0,
+   "softness": 0.0,
+   "sample_peak_over_threshold_db": 0.4,
+   "true_peak_over_threshold_db": 0.51
+  },
+  {
+   "mix": "C",
+   "tallest_peak_over_threshold_db": 2.0,
+   "softness": 0.5,
+   "sample_peak_over_threshold_db": 0.02,
+   "true_peak_over_threshold_db": 0.13
+  },
+  {
+   "mix": "C",
+   "tallest_peak_over_threshold_db": 2.0,
+   "softness": 1.0,
+   "sample_peak_over_threshold_db": -0.37,
+   "true_peak_over_threshold_db": -0.37
+  },
+  {
+   "mix": "C",
+   "tallest_peak_over_threshold_db": 4.0,
+   "softness": 0.0,
+   "sample_peak_over_threshold_db": 0.84,
+   "true_peak_over_threshold_db": 0.85
+  },
+  {
+   "mix": "C",
+   "tallest_peak_over_threshold_db": 4.0,
+   "softness": 0.5,
+   "sample_peak_over_threshold_db": 0.66,
+   "true_peak_over_threshold_db": 0.67
+  },
+  {
+   "mix": "C",
+   "tallest_peak_over_threshold_db": 4.0,
+   "softness": 1.0,
+   "sample_peak_over_threshold_db": 0.23,
+   "true_peak_over_threshold_db": 0.26
+  }
+ ]
+}
