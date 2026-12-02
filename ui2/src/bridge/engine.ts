@@ -80,7 +80,7 @@ class Engine {
     })
     b.on('mu:session', (s) => { this.session = s; this.notify('session') })
     b.on('mu:mastering', (m) => { this.mastering = m; this.notify('mastering') })
-    b.on('mu:course', (c) => { this.courses = c.tracks; this.notify('courses') })
+    b.on('mu:course', (c) => { this.courses = c.tracks; this.lessonsDone = new Set(c.done ?? []); this.notify('courses'); this.notify('lessonsDone') })
     b.on('mu:presets', (a) => {
       this.presets = a.list; this.notify('presets')
       // an answer that comes later, after the system's file window has been used
@@ -209,7 +209,10 @@ class Engine {
 
   // ---- the course library: asked for once, when the Learn page first needs it
   courses: CourseTrack[] | null = null
+  /** the lessons that have been finished: one record, shared with the classic Learn tab */
+  lessonsDone: Set<string> = new Set()
   wantCourses() { if (!this.courses) this.send({ op: 'course' }) }
+  finishLesson(id: string) { this.send({ op: 'course', done: id }) }
 
   // ---- the mastering assistant
   mastering: Mastering | null = null
@@ -276,6 +279,7 @@ export const usePresetNote = () => useKey('presetNote', () => engine.presetNote)
 export const useSession = () => useKey('session', () => engine.session)
 export const useMastering = () => useKey('mastering', () => engine.mastering)
 export const useCourses = () => useKey('courses', () => engine.courses)
+export const useLessonsDone = () => useKey('lessonsDone', () => engine.lessonsDone)
 export const useTalk = () => useKey('talk', () => engine.talk)
 export const useNote = () => useKey('note', () => engine.note)
 export const usePractice = () => useKey('practice', () => engine.practice)

@@ -169,7 +169,7 @@ export type Call =
   | { op: 'view'; page: PageId }
   | { op: 'action'; name: 'comp.auto' | 'key.find' | 'reverb.fit' | 'tone.fit' | 'eq.reset'; ref?: number }
   | { op: 'ab' }
-  | { op: 'course' }
+  | { op: 'course'; done?: string }
   | { op: 'mastering'; action: 'status' | 'start' | 'finish' | 'cancel' | 'restyle' | 'undo' | 'beMaster' | 'refStart' | 'refFinish' | 'refFile' | 'refClear' | 'compare'; mode?: number }
   | { op: 'session'; action: 'list' | 'balance' | 'back' | 'trim'; slot?: number; db?: number }
   | { op: 'presets'; action: 'list' | 'apply' | 'save' | 'delete' | 'rename' | 'import' | 'export' | 'folder'; ref?: number; kind?: 'chain' | 'sound' | 'tool' | 'mine'; index?: number; scope?: string; name?: string; to?: string; replace?: boolean }
@@ -192,7 +192,7 @@ export interface EngineEvents {
   'mu:presets': PresetsAnswer
   'mu:session': Session
   'mu:mastering': Mastering
-  'mu:course': { tracks: CourseTrack[] }
+  'mu:course': { tracks: CourseTrack[]; done: string[] }
   'mu:note': { name: string; text: string; ref?: number }
   'mu:assistant': Talk
   'mu:practice': Practice

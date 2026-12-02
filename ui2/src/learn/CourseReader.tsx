@@ -1,19 +1,17 @@
 import { useEffect, useMemo, useState } from 'react'
-import { engine } from '../bridge/engine'
+import { engine, useLessonsDone } from '../bridge/engine'
 import type { CourseTrack, PageId } from '../bridge/protocol'
 
 // One course from the library: its lessons down the side, grouped by chapter, and the chosen lesson read a step at
-// a time. The words are the classic Learn tab's own, sent by the engine. Which lessons have been finished is
-// remembered on this computer.
+// a time. The words are the classic Learn tab's own, sent by the engine. Which lessons have been finished is kept
+// by the plugin, in the same record the classic Learn tab uses.
 const PAGE_OF: (PageId | null)[] = ['overview', 'eq', 'dynamics', 'tone', 'tune', 'fx', 'master']
-const DONE_KEY = 'mu.learn.done'
-const readDone = (): Set<string> => { try { return new Set(JSON.parse(window.localStorage.getItem(DONE_KEY) ?? '[]')) } catch { return new Set() } }
 const LEVEL = ['', 'Once the basics are known', 'Advanced']
 
 export function CourseReader({ track }: { track: CourseTrack }) {
   const [at, setAt] = useState(0)
   const [stepAt, setStepAt] = useState(0)
-  const [done, setDone] = useState(readDone)
+  const done = useLessonsDone()
   useEffect(() => { setAt(0); setStepAt(0) }, [track.name])
   const lesson = track.lessons[Math.min(at, track.lessons.length - 1)]
   const chapters = useMemo(() => track.lessons.map((l, i) => ({ l, i, first: i === 0 || track.lessons[i - 1].chapter !== l.chapter })), [track])
@@ -21,8 +19,7 @@ export function CourseReader({ track }: { track: CourseTrack }) {
   const step = lesson.steps[Math.min(stepAt, lesson.steps.length - 1)]
   const last = stepAt >= lesson.steps.length - 1
   const finish = () => {
-    const next = new Set(done); next.add(lesson.id); setDone(next)
-    try { window.localStorage.setItem(DONE_KEY, JSON.stringify([...next])) } catch { /* remembered for this visit only */ }
+    engine.finishLesson(lesson.id)
     if (at < track.lessons.length - 1) { setAt(at + 1); setStepAt(0) }
   }
   const page = lesson.tab >= 0 ? PAGE_OF[lesson.tab] : null

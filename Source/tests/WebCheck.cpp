@@ -463,7 +463,13 @@ static int bridgeChecks()
                     for (int k = 0; k < st.size(); ++k) { ++steps; if (st[k]["text"].toString().length() < 20 || st[k]["title"].toString().isEmpty()) ++empty; }
                     if (st.size() == 0 || tracks[t]["lessons"][l]["id"].toString().isEmpty()) ++empty;
                 }
-            check (tracks.size() >= 5 && lessons >= 50 && steps > lessons && empty == 0, "Course library: every course, lesson and step of the classic Learn tab reaches the page with its words",
+            const auto firstId = tracks[0]["lessons"][0]["id"].toString();
+            const auto before = proc->getSettings().get ("lessonsDoneIds");
+            bridge.handle (call ({ { "op", "course" }, { "done", firstId } }));
+            const bool kept = proc->getSettings().get ("lessonsDoneIds").contains (firstId) && last (mu2::ev::course)["done"].toString().isEmpty() == false;
+            const bool refused = ! bridge.handle (call ({ { "op", "course" }, { "done", "not-a-lesson" } }));
+            proc->getSettings().set ("lessonsDoneIds", before);
+            check (kept && refused && tracks.size() >= 5 && lessons >= 50 && steps > lessons && empty == 0, "Course library: every course, lesson and step of the classic Learn tab reaches the page with its words; a finished lesson is kept in the record the classic tab uses",
                    juce::String (tracks.size()) + " courses, " + juce::String (lessons) + " lessons, " + juce::String (steps) + " steps");
         }
 

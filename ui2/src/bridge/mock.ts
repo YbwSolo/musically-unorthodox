@@ -35,6 +35,7 @@ export function createMockBackend(mode: string): Backend {
                       { slot: 2, name: 'Kick', role: 'Kick', master: false, lufs: -19, trim: 0, playing: true, me: false }, { slot: 3, name: '808', role: 'Bass / 808', master: false, lufs: -15, trim: 0, playing: true, me: false }]
   const mockTracks = showcase ? allTracks : allTracks.slice(0, 1)
   let mockAb = 0
+  const mockDone: string[] = []
   const mockMaster = { master: showcase, stage: 0, reference: false, referenceName: '', seconds: 0, need: 20, check: 30, canUndo: false, measured: false, compare: 0,
                        detected: [] as string[], processing: [] as string[], left: [] as string[], notes: [] as string[], report: [] as string[] }
   const defaults = [[80, 0], [200, -2.5], [450, 0], [900, 1.5], [2500, 0], [4200, 3], [8000, 0], [12000, 2]]
@@ -280,7 +281,7 @@ export function createMockBackend(mode: string): Backend {
         send('mu:note', { name: c.name, text: c.name === 'comp.auto' ? 'Set for lead vocal: Vocal, 3.0:1, threshold -24.0 dB.' : 'Done.' })
         break
       }
-      case 'course': send('mu:course', { tracks: [{ name: 'Mixing', about: 'How EQ, compression and loudness work, with this plugin.', lessons: [
+      case 'course': if (c.done) mockDone.push(c.done); send('mu:course', { done: mockDone, tracks: [{ name: 'Mixing', about: 'How EQ, compression and loudness work, with this plugin.', lessons: [
         { id: 'mix.eq1', chapter: 'EQ', title: 'What an EQ does', level: 0, tab: 1, try: 'Open the EQ', steps: [{ title: 'Louder and quieter, by pitch', text: 'In the plugin the real lesson text appears here. This is the browser preview, where the engine is simulated.' }, { title: 'Cut before you boost', text: 'Second step of the preview lesson.' }] },
         { id: 'mix.comp1', chapter: 'Compression', title: 'What a compressor does', level: 0, tab: 2, try: 'Open Dynamics', steps: [{ title: 'Turning the loud parts down', text: 'Preview text.' }] }] },
         { name: 'Music theory', about: 'Notes, keys, chords and rhythm.', lessons: [{ id: 'th.1', chapter: 'Notes', title: 'The twelve notes', level: 0, tab: -1, try: '', steps: [{ title: 'An octave', text: 'Preview text.' }] }] }] }); break

@@ -304,7 +304,21 @@ bool Bridge::handle (const juce::var& message)
             }
             all.add (object ({ { "name", juce::String::fromUTF8 (track.name) }, { "about", juce::String::fromUTF8 (track.about) }, { "lessons", lessons } }));
         }
-        if (emit) emit (ev::course, object ({ { "tracks", all } }));
+        // Finished lessons are kept where the classic Learn tab keeps them, so progress is one record for both.
+        juce::StringArray done;
+        done.addTokens (proc.getSettings().get ("lessonsDoneIds"), ",", "");
+        done.removeEmptyStrings();
+        if (message["done"].isString())
+        {
+            const auto id = message["done"].toString();
+            bool real = false;
+            for (auto& track : course::tracks()) for (auto& lesson : track.lessons) real = real || id == lesson.id;
+            if (! real) return refuse (op, "no such lesson");
+            if (! done.contains (id)) { done.add (id); proc.getSettings().set ("lessonsDoneIds", done.joinIntoString (",")); }
+        }
+        juce::Array<juce::var> finished;
+        for (auto& d : done) finished.add (d);
+        if (emit) emit (ev::course, object ({ { "tracks", all }, { "done", finished } }));
         return true;
     }
 
