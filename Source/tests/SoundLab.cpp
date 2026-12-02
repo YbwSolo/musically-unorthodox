@@ -7,6 +7,7 @@
 #include <juce_core/juce_core.h>
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <chrono>
+#include "dsp/LoudnessMeter.h"
 #include "dsp/Compressor.h"
 #include "dsp/Saturator.h"
 #include "dsp/EQEngine.h"
@@ -110,6 +111,20 @@ int main (int argc, char** argv)
         gate.prepare (fs, block, 2);
         GateSettings s; s.enabled = true; s.design = (int) num ("engine", 1) >= 3 ? 2 : 1; s.thresholdDb = num ("thr", -50.0f); s.rangeDb = num ("range", 20.0f); s.attackMs = num ("att", 1.5f); s.releaseMs = num ("rel", 120.0f); s.holdMs = num ("hold", 40.0f);
         gate.setSettings (s);
+    }
+    else if (module == "meter")
+    {
+        // the plugin's own loudness meter read over the file, to check it against another implementation of BS.1770
+        LoudnessMeter meter; meter.prepare (fs, block, 2);
+        for (int start = 0; start < n; start += block)
+        {
+            juce::AudioBuffer<float> v (b.getArrayOfWritePointers(), 2, start, juce::jmin (block, n - start));
+            meter.process (v);
+            if ((start / block) % 64 == 0) meter.readIntegrated();
+        }
+        meter.readIntegrated();
+        std::printf ("{\"module\":\"meter\",\"integrated_lufs\":%.3f,\"true_peak_dbtp\":%.3f,\"sample_peak_db\":%.3f}\n", meter.getIntegrated(), meter.getTruePeakHold(), meter.getSamplePeakHold());
+        return 0;
     }
     else if (module != "none") { std::printf ("unknown module %s\n", argv[3]); return 2; }
 

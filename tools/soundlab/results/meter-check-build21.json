@@ -1,0 +1,78 @@
+{
+ "what": "MU's loudness meter against FFmpeg's ebur128 filter (an independent implementation of ITU-R BS.1770) on the same audio, build 21. Files 1 to 5 are three minutes each of five finished commercial songs, file 6 a raw vocal, file 7 the same vocal 20 dB down after 20 seconds of silence (to exercise the gates). The recordings are not in the repository.",
+ "reading": "Integrated loudness agrees within 0.05 LU and true peak within 0.05 dB on every file. FFmpeg prints one decimal, so that is as close as this check can see. The brief named libebur128 for this cross-check; FFmpeg's meter was used instead because it was already installed and nothing downloaded had to be run.",
+ "worst_loudness_difference_lu": 0.05,
+ "worst_true_peak_difference_db": 0.05,
+ "rows": [
+  {
+   "file": 1,
+   "seconds": 180.0,
+   "mu_integrated_lufs": -10.31,
+   "ffmpeg_integrated_lufs": -10.3,
+   "difference_lu": -0.01,
+   "mu_true_peak_dbtp": 0.95,
+   "ffmpeg_true_peak_dbtp": 0.9,
+   "difference_db": 0.05
+  },
+  {
+   "file": 2,
+   "seconds": 176.5,
+   "mu_integrated_lufs": -10.42,
+   "ffmpeg_integrated_lufs": -10.4,
+   "difference_lu": -0.02,
+   "mu_true_peak_dbtp": 0.35,
+   "ffmpeg_true_peak_dbtp": 0.4,
+   "difference_db": -0.05
+  },
+  {
+   "file": 3,
+   "seconds": 167.0,
+   "mu_integrated_lufs": -10.25,
+   "ffmpeg_integrated_lufs": -10.3,
+   "difference_lu": 0.05,
+   "mu_true_peak_dbtp": -0.43,
+   "ffmpeg_true_peak_dbtp": -0.4,
+   "difference_db": -0.03
+  },
+  {
+   "file": 4,
+   "seconds": 180.0,
+   "mu_integrated_lufs": -8.02,
+   "ffmpeg_integrated_lufs": -8.0,
+   "difference_lu": -0.02,
+   "mu_true_peak_dbtp": 0.91,
+   "ffmpeg_true_peak_dbtp": 0.9,
+   "difference_db": 0.01
+  },
+  {
+   "file": 5,
+   "seconds": 180.0,
+   "mu_integrated_lufs": -10.06,
+   "ffmpeg_integrated_lufs": -10.1,
+   "difference_lu": 0.04,
+   "mu_true_peak_dbtp": 0.42,
+   "ffmpeg_true_peak_dbtp": 0.4,
+   "difference_db": 0.02
+  },
+  {
+   "file": 6,
+   "seconds": 48.2,
+   "mu_integrated_lufs": -17.04,
+   "ffmpeg_integrated_lufs": -17.0,
+   "difference_lu": -0.04,
+   "mu_true_peak_dbtp": -0.01,
+   "ffmpeg_true_peak_dbtp": -0.0,
+   "difference_db": -0.01
+  },
+  {
+   "file": 7,
+   "seconds": 68.2,
+   "mu_integrated_lufs": -37.03,
+   "ffmpeg_integrated_lufs": -37.0,
+   "difference_lu": -0.03,
+   "mu_true_peak_dbtp": -20.01,
+   "ffmpeg_true_peak_dbtp": -20.0,
+   "difference_db": -0.01
+  }
+ ]
+}
